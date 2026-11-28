@@ -455,7 +455,7 @@ function renderDeactivatedRow(u) {
 
   let strandDeptHtml = '';
   if (u.role === 'admin') {
-    strandDeptHtml = `<span style="color:#64748b;font-size:12px;font-style:italic;white-space:nowrap;">Department Administration</span>`;
+    strandDeptHtml = `<span style="color:#64748b;font-size:12px;font-style:italic;white-space:nowrap;">${escHtml(['IT Head', 'School Head'].includes(u.subjects) ? u.subjects : 'Department Administration')}</span>`;
   } else if (u.role === 'teacher') {
     strandDeptHtml = `<span class="role-tag teacher" style="white-space:nowrap;display:inline-block;">${escHtml(u.subjects || u.strand || 'General')}</span>`;
   } else {
@@ -515,7 +515,7 @@ function renderAdminRow(u) {
           <strong style="color:var(--text-primary);font-size:13.5px;white-space:nowrap;">${escHtml(u.name)}</strong>
           <div style="font-size:11.5px;color:#64748b;display:flex;align-items:center;gap:4px;margin-top:2px;white-space:nowrap;">
             <svg viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" style="width:12px;height:12px;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            Department Administrator
+            ${escHtml(['IT Head', 'School Head'].includes(u.subjects) ? u.subjects : 'Department Administrator')}
           </div>
         </div>
       </div>
@@ -891,7 +891,7 @@ async function loadUsersFromDB() {
         role: u.role,
         detail: u.role === 'student'
           ? `${u.strand || ''} — ${u.grade_level || ''}`
-          : (u.role === 'teacher' ? (effectiveSection ? `${u.subjects || u.strand || ''} (${effectiveSection})` : (u.subjects || u.strand || '')) : 'School Administrator'),
+          : (u.role === 'teacher' ? (effectiveSection ? `${u.subjects || u.strand || ''} (${effectiveSection})` : (u.subjects || u.strand || '')) : (['IT Head', 'School Head'].includes(u.subjects) ? u.subjects : 'School Administrator')),
         strand: u.strand || '',
         gradeLevel: u.grade_level || '',
         section: effectiveSection,
@@ -2580,6 +2580,7 @@ async function executeMassAssignment() {
 const addUser = {
   step: 'type',
   userType: 'student',
+  adminPosition: 'School Head',
   firstName: '',
   middleName: '',
   lastName: '',
@@ -2613,12 +2614,17 @@ function auAssembleFullName() {
 }
 
 function openAddUserModal(initialType) {
+  if (typeof adminPosition === 'function' && adminPosition() === 'School Head') {
+    if (typeof showToast === 'function') showToast('Account creation is handled by the IT Head. School Heads manage academics and content.', 'error');
+    return;
+  }
   const errContainer = document.getElementById('auErrorContainer');
   if (errContainer) { errContainer.innerHTML = ''; errContainer.style.display = 'none'; }
   const chosenType = initialType || (adminUserTab === 'admins' ? 'admin' : (adminUserTab === 'teachers' ? 'teacher' : 'student'));
   Object.assign(addUser, {
     step: 'type',
     userType: chosenType,
+    adminPosition: 'School Head',
     firstName: '',
     middleName: '',
     lastName: '',
@@ -2663,6 +2669,12 @@ function auSelectType(t) {
   if (addUser.bulkFile) { addUser.bulkFile = null; addUser.bulkMapped = []; }
   renderAddUserModal();
 }
+
+function auSetAdminPosition(pos) {
+  addUser.adminPosition = pos === 'IT Head' ? 'IT Head' : 'School Head';
+  renderAddUserModal();
+}
+window.auSetAdminPosition = auSetAdminPosition;
 
 function auRegenerateAdminPassword() {
   addUser.generatedAdminPassword = generateComplexPasswordClient(14);
@@ -3259,6 +3271,7 @@ async function auSaveAdminAccount() {
         role: 'admin',
         email: email || undefined,
         custom_password: password,
+        subjects: addUser.adminPosition,
         contact_number: phone || undefined,
         address: addr || undefined
       })
@@ -3282,6 +3295,7 @@ async function auSaveAdminAccount() {
       middle_name: mn,
       last_name: ln,
       role: 'admin',
+      subjects: addUser.adminPosition,
       temp_password: data.temp_password || password,
       recovery_email: data.recovery_email || email || null,
       email: data.email || email,
@@ -3316,8 +3330,9 @@ async function auSaveAdminAccount() {
 
 function buildCredentialSlipCardHtml(slip, index = 0) {
   const cardId = `credentialSlipCard_${index}_${(slip.school_id || 'user').replace(/[^a-zA-Z0-9]/g, '_')}`;
+  const adminPositionLabel = slip.role === 'admin' && ['IT Head', 'School Head'].includes(slip.subjects) ? slip.subjects : '';
   const roleTitle = slip.role === 'admin'
-    ? 'Department Administrator'
+    ? (adminPositionLabel || 'Department Administrator')
     : slip.role === 'teacher'
       ? 'Senior High Faculty'
       : 'Senior High Student';
@@ -3330,7 +3345,11 @@ function buildCredentialSlipCardHtml(slip, index = 0) {
   const refCode = `HWA-SLIP-${slip.school_id || 'GEN'}`;
 
   const academicInfo = slip.role === 'admin'
-    ? 'Institutional Systems & Department Administration'
+    ? (adminPositionLabel === 'IT Head'
+        ? 'Information Technology · User, Sections & Rooms Management'
+        : adminPositionLabel === 'School Head'
+          ? 'School Leadership · Academic Operations & Content Governance'
+          : 'Institutional Systems & Department Administration')
     : [slip.strand || slip.subjects, slip.grade_level || slip.gradeLevel, slip.section].filter(Boolean).join(' · ') || 'Senior High School Academic Department';
 
   const emailDisplay = slip.recovery_email || slip.email || (slip.role === 'admin' ? `${(slip.school_id || '').toLowerCase()}@admin.hwa.edu.ph` : 'None on file');
@@ -3790,6 +3809,7 @@ async function viewUserCredentialSlip(schoolId) {
     name: savedSlip?.name || user?.name || credential?.user?.full_name || 'Account Holder',
     role: savedSlip?.role || user?.role || credential?.user?.role || 'student',
     strand: savedSlip?.strand || user?.strand || '',
+    subjects: savedSlip?.subjects || user?.subjects || credential?.user?.subjects || '',
     grade_level: savedSlip?.grade_level || user?.gradeLevel || '',
     section: savedSlip?.section || user?.section || '',
     email: savedSlip?.email || savedSlip?.recovery_email || user?.email || credential?.user?.email || '',
@@ -3926,6 +3946,18 @@ function renderAddUserModal() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:#2563eb;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             <span>Administrator Identity & Details</span>
           </h5>
+          <div class="gen-field">
+            <label>Administrative Position <span style="color:#ef4444;">*</span></label>
+            <div class="au-grade-pills">
+              <div class="au-grade-pill ${addUser.adminPosition === 'IT Head' ? 'on' : ''}" onclick="auSetAdminPosition('IT Head')">IT Head</div>
+              <div class="au-grade-pill ${addUser.adminPosition === 'School Head' ? 'on' : ''}" onclick="auSetAdminPosition('School Head')">School Head</div>
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:5px;">
+              ${addUser.adminPosition === 'IT Head'
+                ? 'IT Head \u2014 user management, sections &amp; rooms, and student-count oversight.'
+                : 'School Head \u2014 content approval, reports, sections &amp; rooms.'}
+            </div>
+          </div>
           <div class="au-name-grid" style="margin-bottom:0;">
             <div class="gen-field">
               <label>First Name <span style="color:#ef4444;">*</span></label>

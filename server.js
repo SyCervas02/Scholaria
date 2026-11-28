@@ -754,6 +754,9 @@ app.post('/api/admin/create-account', async (req, res) => {
   const profile = await requireUser(req, res);
   if (!profile) return;
   if (profile.role !== 'admin') return res.status(403).json({ error: 'Only admins can create accounts' });
+  if (String(profile.subjects || '').trim().toLowerCase() === 'school head') {
+    return res.status(403).json({ error: 'Account creation is handled by the IT Head. Sign in with an IT Head account to register users.' });
+  }
 
   const { full_name, role, email, strand, grade_level, section, subjects, custom_password } = req.body;
 
@@ -769,6 +772,11 @@ app.post('/api/admin/create-account', async (req, res) => {
   if (role === 'admin' && email && !isValidEmail(email)) {
     return res.status(400).json({ error: 'Invalid recovery email format. Leave it blank or enter a valid email.' });
   }
+
+  // Admin positions ride in `subjects` (unused for admins). Anything else is ignored
+  // so legacy/unpositioned admins keep full access.
+  const adminPosition = role === 'admin' && ['IT Head', 'School Head'].includes(subjects) ? subjects : null;
+  const storedSubjects = role === 'admin' ? adminPosition : (subjects || null);
 
   let school_id;
   try {
@@ -835,7 +843,7 @@ app.post('/api/admin/create-account', async (req, res) => {
       strand: strand || null,
       grade_level: grade_level || null,
       section: section || null,
-      subjects: subjects || null,
+      subjects: storedSubjects,
       is_active: true,
       is_demo: false,
     })

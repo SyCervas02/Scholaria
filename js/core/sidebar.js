@@ -39,6 +39,39 @@ const SIDEBAR = {
 
 const ROLE_LABEL = { student: 'Student Portal', teacher: 'Teacher Portal', admin: 'Admin Portal' };
 
+// Both admin positions keep role = 'admin' so RLS / is_admin() are unchanged;
+// the position itself rides in `subjects`, which is otherwise unused for admins.
+// Admins created before positions existed have subjects = null and stay unrestricted.
+const ADMIN_IT_HEAD_PAGES = ['dashboard', 'users', 'sections', 'rooms', 'notifications', 'announcements', 'chats', 'profile'];
+
+function adminPosition() {
+  if (typeof ROLE === 'undefined' || ROLE !== 'admin') return '';
+  const raw = String((CURRENT_PROFILE && CURRENT_PROFILE.subjects) || '').trim().toLowerCase();
+  if (raw === 'it head') return 'IT Head';
+  if (raw === 'school head') return 'School Head';
+  return '';
+}
+window.adminPosition = adminPosition;
+
+function visibleSidebarItems(role) {
+  const items = SIDEBAR[role] || [];
+  if (role !== 'admin') return items;
+  const pos = adminPosition();
+  if (pos === 'IT Head') return items.filter(i => ADMIN_IT_HEAD_PAGES.includes(i.page));
+  if (pos === 'School Head') return items.filter(i => i.page !== 'users');
+  return items;
+}
+window.visibleSidebarItems = visibleSidebarItems;
+
+function adminPageAllowed(page) {
+  if (typeof ROLE === 'undefined' || ROLE !== 'admin') return true;
+  const pos = adminPosition();
+  if (!pos) return true;
+  if (page === 'quiz') return pos !== 'IT Head';
+  return visibleSidebarItems('admin').some(i => i.page === page);
+}
+window.adminPageAllowed = adminPageAllowed;
+
 function dismissDemoBanner() {
   const b = document.querySelector('.demo-mode-banner');
   if (b) b.remove();
@@ -52,7 +85,10 @@ function initDashboardShell() {
   if (userNameEl) userNameEl.textContent = CURRENT_PROFILE.full_name;
   const userRoleEl = document.getElementById('userRoleTitle');
   if (userRoleEl) {
-    userRoleEl.textContent = ROLE === 'admin' ? 'Administrator' : (ROLE === 'teacher' ? 'Faculty Teacher' : 'Senior High Student');
+    const pos = ROLE === 'admin' ? adminPosition() : '';
+    userRoleEl.textContent = ROLE === 'admin'
+      ? (pos === 'IT Head' ? 'IT Head · User Management' : pos === 'School Head' ? 'School Head · Academic Administration' : 'Administrator')
+      : (ROLE === 'teacher' ? 'Faculty Teacher' : 'Senior High Student');
   }
   updateNavAvatarUI();
 
@@ -78,8 +114,9 @@ function initDashboardShell() {
   }
 
   const sidebarMenu = document.getElementById('sidebarMenu');
+  const menuItems = visibleSidebarItems(ROLE);
   sidebarMenu.innerHTML = '';
-  SIDEBAR[ROLE].forEach(item => {
+  menuItems.forEach(item => {
     const a = document.createElement('a');
     a.href = '#';
     a.className = 'menu-item' + (item.page === 'dashboard' ? ' active' : '');
@@ -99,7 +136,7 @@ function initDashboardShell() {
     sessionStorage.removeItem('scholaria_chat_attachment_return');
   } catch (_) {}
   if (typeof resetChatState === 'function') resetChatState();
-  const navPages = (SIDEBAR[ROLE] || []).map(i => i.page);
+  const navPages = menuItems.map(i => i.page);
   let savedPage = null;
   try { savedPage = sessionStorage.getItem(`scholaria_active_page_${ROLE || 'user'}`); } catch (_) {}
   if (savedPage && !navPages.includes(savedPage)) savedPage = null;
@@ -1367,7 +1404,7 @@ function buildProfilePage(role) {
     offline: 'Offline'
   };
 
-  const roleTitle = role === 'student' ? 'Student' : role === 'teacher' ? 'Faculty Teacher' : 'Department Administrator';
+  const roleTitle = role === 'student' ? 'Student' : role === 'teacher' ? 'Faculty Teacher' : (adminPosition() || 'Department Administrator');
   const roleIcon = role === 'student' ? '🎓' : role === 'teacher' ? '👨‍🏫' : '🛡️';
   const idLabel = role === 'student' ? 'Student ID / LRN' : role === 'teacher' ? 'Faculty Teacher ID' : 'Institutional Admin ID';
   const schoolIdVal = p.school_id || (p.id ? p.id.slice(0, 8).toUpperCase() : 'HWA-2026');
@@ -4177,6 +4214,8 @@ function adminPage(page) {
   switch(page) {
     case 'dashboard': {
       const isDemo = !!CURRENT_PROFILE?.is_demo;
+      // School Heads see the operational dashboard but do not manage accounts.
+      const canManageUsers = adminPosition() !== 'School Head';
       const users = typeof registeredUsers !== 'undefined' ? registeredUsers : [];
       const students = users.filter(u=>u.role==='student');
       const teachers = users.filter(u=>u.role==='teacher');
@@ -4368,6 +4407,221 @@ function adminPage(page) {
         );
       }
 
+      if (adminPosition() === 'IT Head') {
+        const gradeOf = u => String(u.gradeLevel || u.grade_level || '');
+        const g11 = students.filter(u => gradeOf(u).includes('11')).length;
+        const g12 = students.filter(u => gradeOf(u).includes('12')).length;
+        const rooms = (typeof managedRooms !== 'undefined' && Array.isArray(managedRooms)) ? managedRooms : [];
+        const occupiedRooms = rooms.filter(r => Array.isArray(r.schedule) && r.schedule.length > 0).length;
+        const itMetrics = [
+          { label: 'Total Students', val: students.length, sub: `<span style="color:#10b981;font-weight:700;">${activeStudents} active</span> &bull; <span style="color:#ef4444;font-weight:700;">${inactiveStudents} inactive</span>`, icon: adSvg.user, color: '#2563eb', bg: '#dbeafe', page: 'users' },
+          { label: 'Grade 11 Students', val: g11, sub: 'Enrolled in Grade 11', icon: adSvg.mortarboard, color: '#0891b2', bg: '#cffafe', page: 'users' },
+          { label: 'Grade 12 Students', val: g12, sub: 'Enrolled in Grade 12', icon: adSvg.mortarboard, color: '#7c3aed', bg: '#ede9fe', page: 'users' },
+          { label: 'Number of Teachers', val: teachers.length, sub: `<span style="color:#10b981;font-weight:700;">${activeTeachers} active</span>`, icon: adSvg.users, color: '#059669', bg: '#d1fae5', page: 'users' },
+          { label: 'Active Sections', val: sections.length, sub: 'Across Grade 11 &amp; 12', icon: adSvg.doc, color: '#e11d48', bg: '#ffe4e6', page: 'sections' },
+          { label: 'Rooms', val: rooms.length, sub: `${occupiedRooms} in use &bull; ${Math.max(0, rooms.length - occupiedRooms)} free`, icon: adSvg.room, color: '#d97706', bg: '#fef3c7', page: 'rooms' },
+          { label: 'New Accounts This Week', val: newThisWeekCount, sub: 'Created in the last 7 days', icon: adSvg.user, color: '#0d9488', bg: '#ccfbf1', page: 'users' },
+          { label: 'Deactivated Accounts', val: deactivatedCount, sub: `<span style="color:#ef4444;font-weight:700;">${pendingIssuesCount}</span> need attention`, icon: adSvg.alertCircle, color: '#dc2626', bg: '#fee2e2', page: 'users' }
+        ];
+
+        return `<div class="admin-reference-dashboard">
+        <!-- ── HERO BANNER ── -->
+        <section class="ad-hero">
+          <div class="ad-hero-left">
+            <div class="ad-hero-pill">
+              <span class="ad-hero-pill-icon">&#10022;</span>
+              <span>IT HEAD CONTROL CENTER &bull; HAVEN OF WISDOM ACADEMY</span>
+            </div>
+            <h1>USER &amp; ENROLMENT DASHBOARD</h1>
+            <h2>Student Counts &bull; Sections &bull; Rooms &bull; Account Governance</h2>
+          </div>
+          <div class="ad-hero-right">
+            <div class="ad-hero-tagline">
+              Accurate records.<br>Ready accounts.
+            </div>
+            <div class="ad-hero-btns">
+              <button type="button" class="ad-hero-btn-notice" onclick="openCreateAnnouncementModal()">
+                <span style="display:inline-flex;width:15px;height:15px;">${adSvg.megaphone}</span>
+                <span>Post Notice</span>
+              </button>
+              <button type="button" class="ad-hero-btn-approvals" onclick="openAddUserModal()">
+                <span style="display:inline-flex;width:15px;height:15px;color:#2563eb;">${adSvg.user}</span>
+                <span>Create User</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── METRIC CARDS ── -->
+        <div class="ad-metrics">
+          ${itMetrics.map(m => `
+            <div class="ad-m-card" onclick="renderPage('${m.page}')">
+              <div class="ad-m-card-top">
+                <div class="ad-m-icon" style="background:${m.bg};color:${m.color};">
+                  ${m.icon}
+                </div>
+                <div class="ad-m-info">
+                  <span class="ad-m-label">${m.label}</span>
+                  <strong class="ad-m-num" style="color:${m.color};">${m.val}</strong>
+                </div>
+              </div>
+              <div class="ad-m-foot">${m.sub}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <!-- ── USER SNAPSHOT + SHORTCUTS ── -->
+        <div class="ad-primary-grid">
+          <div class="ad-panel ad-panel-users">
+            <div class="ad-panel-header">
+              <div class="ad-panel-title-wrap">
+                <div class="ad-panel-icon" style="background:#eff6ff;color:#2563eb;">
+                  ${adSvg.users}
+                </div>
+                <div>
+                  <h3>User Management Snapshot</h3>
+                  <p>View and manage user accounts across the institution</p>
+                </div>
+              </div>
+            </div>
+            <div class="ad-user-roles">
+              <div class="ad-urole-box" style="background:#eff6ff;" onclick="renderPage('users')">
+                <div class="ad-urole-icon" style="color:#2563eb;">${adSvg.user}</div>
+                <div>
+                  <div class="ad-urole-num" style="color:#2563eb;">${students.length}</div>
+                  <div class="ad-urole-lbl">Students</div>
+                </div>
+              </div>
+              <div class="ad-urole-box" style="background:#f0fdf4;" onclick="renderPage('users')">
+                <div class="ad-urole-icon" style="color:#10b981;">${adSvg.users}</div>
+                <div>
+                  <div class="ad-urole-num" style="color:#10b981;">${teachers.length}</div>
+                  <div class="ad-urole-lbl">Teachers</div>
+                </div>
+              </div>
+              <div class="ad-urole-box" style="background:#faf5ff;" onclick="renderPage('users')">
+                <div class="ad-urole-icon" style="color:#7c3aed;">${adSvg.shield}</div>
+                <div>
+                  <div class="ad-urole-num" style="color:#7c3aed;">${admins.length}</div>
+                  <div class="ad-urole-lbl">Admins</div>
+                </div>
+              </div>
+              <div class="ad-urole-box" style="background:#fff7ed;" onclick="renderPage('users')">
+                <div class="ad-urole-icon" style="color:#ea580c;">${adSvg.mortarboard}</div>
+                <div>
+                  <div class="ad-urole-num" style="color:#ea580c;">${adviserCount}</div>
+                  <div class="ad-urole-lbl">Advisers</div>
+                </div>
+              </div>
+            </div>
+            <div class="ad-user-status-bar">
+              <div class="ad-ustatus-item">
+                <span style="color:#10b981;display:inline-flex;width:14px;height:14px;">${adSvg.checkCircle}</span>
+                <span>New this week</span>
+                <strong style="color:#10b981;">${newThisWeekCount}</strong>
+              </div>
+              <div class="ad-ustatus-item">
+                <span style="color:#ef4444;display:inline-flex;width:14px;height:14px;">${adSvg.alertCircle}</span>
+                <span>Pending account issues</span>
+                <strong style="color:#ef4444;">${pendingIssuesCount}</strong>
+              </div>
+              <div class="ad-ustatus-item">
+                <span style="color:#64748b;display:inline-flex;width:14px;height:14px;">${adSvg.infoCircle}</span>
+                <span>Deactivated accounts</span>
+                <strong style="color:#64748b;">${deactivatedCount}</strong>
+              </div>
+            </div>
+            <div class="ad-user-actions-row">
+              <button type="button" class="ad-btn-user-main" onclick="openAddUserModal()">
+                <span style="display:inline-flex;width:14px;height:14px;">${adSvg.user}</span>
+                <span>Create User</span>
+              </button>
+              <button type="button" class="ad-btn-user-sub" onclick="renderPage('users')">
+                <span style="display:inline-flex;width:14px;height:14px;color:#2563eb;">${adSvg.key}</span>
+                <span>Reset Access</span>
+              </button>
+              <button type="button" class="ad-btn-user-sub" onclick="renderPage('users')">
+                <span style="display:inline-flex;width:14px;height:14px;color:#2563eb;">${adSvg.gear}</span>
+                <span>Manage Roles</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="ad-panel ad-panel-shortcuts">
+            <div class="ad-panel-header">
+              <div class="ad-panel-title-wrap">
+                <div class="ad-panel-icon" style="background:#f3e8ff;color:#9333ea;">
+                  ${adSvg.lightning}
+                </div>
+                <div>
+                  <h3>Administrative Shortcuts</h3>
+                  <p>User records, sections and rooms</p>
+                </div>
+              </div>
+            </div>
+            <div class="ad-shortcuts-grid">
+              <button type="button" class="ad-shortcut-btn" onclick="openAddUserModal()">
+                <div class="ad-sc-left">
+                  <span class="ad-sc-icon">${adSvg.users}</span>
+                  <span>Create User</span>
+                </div>
+                <span class="ad-sc-arrow">&rsaquo;</span>
+              </button>
+              <button type="button" class="ad-shortcut-btn" onclick="renderPage('users')">
+                <div class="ad-sc-left">
+                  <span class="ad-sc-icon">${adSvg.user}</span>
+                  <span>View All Users</span>
+                </div>
+                <span class="ad-sc-arrow">&rsaquo;</span>
+              </button>
+              <button type="button" class="ad-shortcut-btn" onclick="renderPage('sections')">
+                <div class="ad-sc-left">
+                  <span class="ad-sc-icon">${adSvg.doc}</span>
+                  <span>Manage Sections</span>
+                </div>
+                <span class="ad-sc-arrow">&rsaquo;</span>
+              </button>
+              <button type="button" class="ad-shortcut-btn" onclick="renderPage('rooms')">
+                <div class="ad-sc-left">
+                  <span class="ad-sc-icon">${adSvg.room}</span>
+                  <span>Manage Rooms</span>
+                </div>
+                <span class="ad-sc-arrow">&rsaquo;</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── STUDENTS PER STRAND ── -->
+        <div class="ad-bottom-grid" style="grid-template-columns:minmax(0,1fr);">
+          <div class="ad-panel ad-panel-strands">
+            <div class="ad-panel-header">
+              <div class="ad-panel-title-wrap">
+                <div class="ad-panel-icon" style="background:#eff6ff;color:#2563eb;">
+                  ${adSvg.bars}
+                </div>
+                <div>
+                  <h3>Students per Strand</h3>
+                  <p>Student distribution across SHS strands</p>
+                </div>
+              </div>
+            </div>
+            <div class="ad-strand-list">
+              ${strandList.map(s => `
+                <div class="ad-strand-row">
+                  <strong>${s.name}</strong>
+                  <div class="ad-strand-track">
+                    <div class="ad-strand-fill" style="width:${s.pct}%;"></div>
+                  </div>
+                  <b>${s.count}</b>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </div>`;
+      }
+
       return `<div class="admin-reference-dashboard">
         <!-- ── HERO BANNER ── -->
         <section class="ad-hero">
@@ -4523,28 +4777,28 @@ function adminPage(page) {
               </div>
             </div>
             <div class="ad-user-roles">
-              <div class="ad-urole-box" style="background:#eff6ff;" onclick="renderPage('users')">
+              <div class="ad-urole-box" style="background:#eff6ff;" ${canManageUsers ? `onclick="renderPage('users')"` : ''}>
                 <div class="ad-urole-icon" style="color:#2563eb;">${adSvg.user}</div>
                 <div>
                   <div class="ad-urole-num" style="color:#2563eb;">${count(125, students.length)}</div>
                   <div class="ad-urole-lbl">Students</div>
                 </div>
               </div>
-              <div class="ad-urole-box" style="background:#f0fdf4;" onclick="renderPage('users')">
+              <div class="ad-urole-box" style="background:#f0fdf4;" ${canManageUsers ? `onclick="renderPage('users')"` : ''}>
                 <div class="ad-urole-icon" style="color:#10b981;">${adSvg.users}</div>
                 <div>
                   <div class="ad-urole-num" style="color:#10b981;">${count(10, teachers.length)}</div>
                   <div class="ad-urole-lbl">Teachers</div>
                 </div>
               </div>
-              <div class="ad-urole-box" style="background:#faf5ff;" onclick="renderPage('users')">
+              <div class="ad-urole-box" style="background:#faf5ff;" ${canManageUsers ? `onclick="renderPage('users')"` : ''}>
                 <div class="ad-urole-icon" style="color:#7c3aed;">${adSvg.shield}</div>
                 <div>
                   <div class="ad-urole-num" style="color:#7c3aed;">${count(2, admins.length)}</div>
                   <div class="ad-urole-lbl">Admins</div>
                 </div>
               </div>
-              <div class="ad-urole-box" style="background:#fff7ed;" onclick="renderPage('users')">
+              <div class="ad-urole-box" style="background:#fff7ed;" ${canManageUsers ? `onclick="renderPage('users')"` : ''}>
                 <div class="ad-urole-icon" style="color:#ea580c;">${adSvg.mortarboard}</div>
                 <div>
                   <div class="ad-urole-num" style="color:#ea580c;">${adviserCount}</div>
@@ -4569,7 +4823,7 @@ function adminPage(page) {
                 <strong style="color:#64748b;">${deactivatedCount}</strong>
               </div>
             </div>
-            <div class="ad-user-actions-row">
+            ${canManageUsers ? `<div class="ad-user-actions-row">
               <button type="button" class="ad-btn-user-main" onclick="openAddUserModal()">
                 <span style="display:inline-flex;width:14px;height:14px;">${adSvg.user}</span>
                 <span>Create User</span>
@@ -4582,7 +4836,7 @@ function adminPage(page) {
                 <span style="display:inline-flex;width:14px;height:14px;color:#2563eb;">${adSvg.gear}</span>
                 <span>Manage Roles</span>
               </button>
-            </div>
+            </div>` : ''}
           </div>
 
           <!-- Course / Materials Activity -->
@@ -4643,13 +4897,13 @@ function adminPage(page) {
               </div>
             </div>
             <div class="ad-shortcuts-grid">
-              <button type="button" class="ad-shortcut-btn" onclick="openAddUserModal()">
+              ${canManageUsers ? `<button type="button" class="ad-shortcut-btn" onclick="openAddUserModal()">
                 <div class="ad-sc-left">
                   <span class="ad-sc-icon">${adSvg.users}</span>
                   <span>Create User</span>
                 </div>
                 <span class="ad-sc-arrow">&rsaquo;</span>
-              </button>
+              </button>` : ''}
               <button type="button" class="ad-shortcut-btn" onclick="renderPage('sections')">
                 <div class="ad-sc-left">
                   <span class="ad-sc-icon">${adSvg.doc}</span>
@@ -5721,6 +5975,7 @@ function openDashboardMaterialRow(id, isPending) {
 window.openDashboardMaterialRow = openDashboardMaterialRow;
 
 function renderPage(page) {
+  if (ROLE === 'admin' && !adminPageAllowed(page)) page = 'dashboard';
   currentPage = page;
   window.currentPage = page;
   try { sessionStorage.setItem(`scholaria_active_page_${ROLE || 'user'}`, page); } catch (_) {}
