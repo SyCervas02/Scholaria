@@ -626,6 +626,11 @@
             margin-bottom: 10px;
         }
         .role-badge svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; }
+        .role-badge.role-badge-admin {
+            background: rgba(245,158,11,0.22);
+            border-color: rgba(245,158,11,0.6);
+            color: #ffe3b3;
+        }
 
         .tab-label {
             font-family: 'Playfair Display', serif;
@@ -1193,7 +1198,7 @@
         const cfg = ROLE_CONFIG[role];
         if (!cfg) return;
         document.getElementById('roleBadgeWrap').innerHTML =
-            `<div class="role-badge">${ROLE_ICONS[role]}${cfg.badgeLabel}</div>`;
+            `<div class="role-badge${role === 'admin' ? ' role-badge-admin' : ''}">${ROLE_ICONS[role]}${cfg.badgeLabel}</div>`;
         applyRoleToLoginForm(role);
         document.getElementById('tabLabel').textContent = cfg.title;
         document.getElementById('tabSub').textContent = cfg.sub;
