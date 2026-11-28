@@ -1801,7 +1801,7 @@ function gcRenderAddMembersList() {
     const picked = gcAddState.selected.has(id);
     return `<label class="gc-member-row ${picked ? 'picked' : ''}" data-gc-add="${escHtml(id)}">
       <input type="checkbox" ${picked ? 'checked' : ''} onchange="gcToggleAddMember('${id}')">
-      <div class="contact-avatar" style="width:32px;height:32px;font-size:11px;cursor:pointer;" onclick="event.preventDefault(); event.stopPropagation(); openUserProfileView('${escHtml(id)}')" title="View profile">${initialsFor(c.full_name)}</div>
+      <div class="contact-avatar" style="width:32px;height:32px;font-size:11px;cursor:pointer;" onclick="event.preventDefault(); event.stopPropagation(); closeGroupChatModal(); openUserProfileView('${escHtml(id)}')" title="View profile">${initialsFor(c.full_name)}</div>
       <div class="contact-info"><h4>${escHtml(c.full_name)}</h4><span>${escHtml(String(c.role || '').charAt(0).toUpperCase() + String(c.role || '').slice(1))}${c.school_id ? ' · ' + escHtml(c.school_id) : ''}</span></div>
     </label>`;
   }).join('') : '<div class="gc-empty-note">No eligible people to add.</div>';
@@ -2316,7 +2316,7 @@ function renderNewChatModal() {
     return `
     <label class="nc-contact-row ${isSelected ? 'picked' : ''}" data-contact-id="${escHtml(String(c.id))}" style="${isDisabled ? 'opacity:0.45;cursor:not-allowed;' : ''}" title="${rowTitle}">
       <input type="checkbox" ${isSelected ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} onchange="ncToggleContact('${c.id}')">
-      <div class="contact-avatar" style="width:32px;height:32px;font-size:11px;cursor:pointer;" onclick="event.preventDefault(); event.stopPropagation(); openUserProfileView('${escHtml(String(c.id))}')" title="View profile">${initialsFor(c.full_name)}</div>
+      <div class="contact-avatar" style="width:32px;height:32px;font-size:11px;cursor:pointer;" onclick="event.preventDefault(); event.stopPropagation(); closeNewChatModal(); openUserProfileView('${escHtml(String(c.id))}')" title="View profile">${initialsFor(c.full_name)}</div>
       <div class="contact-info">
         <h4>${escHtml(c.full_name)}</h4>
         <span>${escHtml(c.role.charAt(0).toUpperCase() + c.role.slice(1))}${c.school_id ? ' · ' + escHtml(c.school_id) : ''}</span>
