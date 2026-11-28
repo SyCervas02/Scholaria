@@ -65,6 +65,7 @@ window.visibleSidebarItems = visibleSidebarItems;
 
 function adminPageAllowed(page) {
   if (typeof ROLE === 'undefined' || ROLE !== 'admin') return true;
+  if (page === 'viewprofile') return true;
   const pos = adminPosition();
   if (!pos) return true;
   if (page === 'quiz') return pos !== 'IT Head';
@@ -168,6 +169,7 @@ function initDashboardShell() {
 }
 
 function getPageContent(role, page) {
+  if (page === 'viewprofile') return buildReadOnlyProfilePage();
   if (page === 'notifications') return typeof buildNotificationsPage === 'function' ? buildNotificationsPage() : '<p>Notifications unavailable</p>';
   if (page === 'announcements') return typeof buildAnnouncementsPage === 'function' ? buildAnnouncementsPage() : '<p>Announcements unavailable</p>';
   if (role === 'student') return studentPage(page);
@@ -1747,6 +1749,282 @@ function buildProfilePage(role) {
     </div>
   </div>`;
 }
+
+/* ── READ-ONLY PROFILE VIEWER ──
+   Avatars across chats and user lists open a read-only copy of My Profile.
+   RLS only exposes a user's own row, so another user's display-safe fields
+   come from the server endpoint /api/users/:userId/profile. */
+let viewedProfileUserId = '';
+let viewedProfileData = null;
+let viewedProfileReturnPage = 'dashboard';
+let viewedProfileLoading = false;
+let viewedProfileError = '';
+
+async function fetchPublicProfile(userId) {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session?.access_token) throw new Error('Your session expired. Please sign in again.');
+  const base = (typeof window !== 'undefined' && window.API_BASE) ? window.API_BASE : API_BASE;
+  const res = await fetch(`${base}/api/users/${encodeURIComponent(userId)}/profile`, {
+    headers: { 'Authorization': `Bearer ${session.access_token}` }
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || 'Could not load this profile.');
+  }
+  const result = await res.json().catch(() => ({}));
+  if (!result.profile) throw new Error('Could not load this profile.');
+  return result.profile;
+}
+
+async function openUserProfileView(userId) {
+  const id = String(userId || '').trim();
+  if (!id) return;
+  if (String(CURRENT_PROFILE?.id || '') === id) { renderPage('profile'); return; }
+  if (typeof currentPage === 'string' && currentPage !== 'viewprofile') {
+    viewedProfileReturnPage = currentPage;
+  }
+  viewedProfileUserId = id;
+  viewedProfileData = null;
+  viewedProfileError = '';
+  viewedProfileLoading = true;
+  renderPage('viewprofile');
+  try {
+    const profile = await fetchPublicProfile(id);
+    if (viewedProfileUserId !== id) return;
+    viewedProfileData = profile;
+  } catch (err) {
+    if (viewedProfileUserId !== id) return;
+    viewedProfileError = err.message || 'Could not load this profile.';
+  } finally {
+    if (viewedProfileUserId === id) {
+      viewedProfileLoading = false;
+      if (currentPage === 'viewprofile') renderPage('viewprofile');
+    }
+  }
+}
+window.openUserProfileView = openUserProfileView;
+
+function closeViewedProfile() {
+  renderPage(viewedProfileReturnPage || 'dashboard');
+}
+window.closeViewedProfile = closeViewedProfile;
+
+function buildReadOnlyProfilePage() {
+  const toolbar = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <button type="button" class="add-btn" style="display:inline-flex;align-items:center;gap:8px;padding:9px 18px;border-radius:10px;font-weight:700;font-size:13px;" onclick="closeViewedProfile()">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        Back
+      </button>
+      <span style="font-size:12px;color:var(--text-muted);display:inline-flex;align-items:center;gap:6px;">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        Read-only profile &middot; visible details only
+      </span>
+    </div>`;
+
+  if (viewedProfileLoading) {
+    return `<div style="display:flex;flex-direction:column;gap:20px;width:100%;">${toolbar}
+      <div class="profile-card" style="padding:42px 20px;text-align:center;">
+        <div style="font-size:13.5px;font-weight:600;color:var(--text-secondary);">Loading profile&hellip;</div>
+      </div>
+    </div>`;
+  }
+
+  if (viewedProfileError || !viewedProfileData) {
+    return `<div style="display:flex;flex-direction:column;gap:20px;width:100%;">${toolbar}
+      <div class="profile-card" style="padding:42px 20px;text-align:center;">
+        <div style="font-size:14px;font-weight:700;color:#b91c1c;margin-bottom:6px;">Profile unavailable</div>
+        <div style="font-size:12.5px;color:var(--text-muted);">${escHtml(viewedProfileError || 'Could not load this profile.')}</div>
+      </div>
+    </div>`;
+  }
+
+  const p = viewedProfileData;
+  const role = String(p.role || 'student');
+  const pos = role === 'admin' && ['IT Head', 'School Head'].includes(String(p.subjects || '').trim()) ? String(p.subjects).trim() : '';
+  const roleTitle = role === 'student' ? 'Student' : role === 'teacher' ? 'Faculty Teacher' : (pos || 'Administrator');
+  const roleIcon = role === 'student' ? '🎓' : role === 'teacher' ? '👨‍🏫' : '🛡️';
+  const idLabel = role === 'student' ? 'Student ID / LRN' : role === 'teacher' ? 'Faculty Teacher ID' : 'Institutional Admin ID';
+  const fullName = p.full_name || 'User';
+  const schoolIdVal = p.school_id || (p.id ? String(p.id).slice(0, 8).toUpperCase() : 'HWA-2026');
+  const joinDateFormatted = formatJoinDate(p.created_at);
+  const status = p.online_status || 'offline';
+  const statusLabels = {
+    online: 'Online',
+    away: 'Away',
+    busy: 'Busy / Do Not Disturb',
+    offline: 'Offline'
+  };
+  const isActive = p.is_active !== false;
+
+  const sections = String(p.section || '').split(',').map(s => s.trim()).filter(Boolean)
+    .filter(sec => role !== 'teacher' || typeof isSectionArchived !== 'function' || !isSectionArchived(sec));
+  const sectionText = sections.join(', ');
+
+  const nameParts = typeof parseFullNameParts === 'function' ? parseFullNameParts(fullName) : { firstName: '', lastName: '', middleInitial: '' };
+  const firstNameVal = p.first_name || nameParts.firstName || '';
+  const lastNameVal = p.last_name || nameParts.lastName || '';
+  const middleInitialVal = p.middle_initial || nameParts.middleInitial || '';
+
+  const standingHtml = isActive
+    ? `<span style="color:#059669;font-weight:700;display:inline-flex;align-items:center;gap:4px;">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#059669" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+        Active &amp; Verified
+      </span>`
+    : `<span style="color:#b91c1c;font-weight:700;display:inline-flex;align-items:center;gap:4px;">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#b91c1c" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Deactivated
+      </span>`;
+
+  return `
+  <div style="display:flex;flex-direction:column;gap:20px;width:100%;">
+    ${toolbar}
+
+    <!-- PROFILE HERO BANNER (READ-ONLY) -->
+    <div class="profile-hero-card">
+      <div class="profile-hero-avatar-wrap">
+        <div class="profile-hero-avatar">
+          <img src="${escHtml(p.avatar_url || '')}" alt="${escHtml(fullName)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;display:${p.avatar_url ? 'block' : 'none'};" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
+          <div style="width:100%;height:100%;display:${p.avatar_url ? 'none' : 'flex'};align-items:center;justify-content:center;font-size:32px;font-weight:800;color:#fff;">
+            ${initialsFor(fullName)}
+          </div>
+        </div>
+      </div>
+
+      <div class="profile-hero-info">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <h1 class="profile-hero-name" style="margin:0;">${escHtml(fullName)}</h1>
+          <span class="presence-status-badge ${status}">
+            <span class="presence-dot pulse"></span>
+            ${statusLabels[status] || 'Offline'}
+          </span>
+        </div>
+
+        <div class="profile-hero-tags" style="margin-top:8px;">
+          <span class="profile-tag-pill">${roleIcon} ${escHtml(roleTitle)}</span>
+          <span class="profile-tag-pill gold">🆔 ${escHtml(schoolIdVal)}</span>
+          ${p.strand ? `<span class="profile-tag-pill">📚 ${escHtml(p.strand)}</span>` : ''}
+          ${sectionText ? `<span class="profile-tag-pill">🏫 ${escHtml(sectionText)}</span>` : ''}
+        </div>
+
+        <div style="font-size:13px;color:rgba(255,255,255,0.9);margin-top:6px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            Member since <strong>${escHtml(joinDateFormatted)}</strong>
+          </span>
+          ${p.status_message ? `
+            <span style="display:inline-flex;align-items:center;gap:6px;font-style:italic;background:rgba(0,0,0,0.15);padding:3px 10px;border-radius:20px;">
+              💬 "${escHtml(p.status_message)}"
+            </span>` : ''}
+        </div>
+      </div>
+    </div>
+
+    <!-- READ-ONLY DETAIL GRID -->
+    <div class="profile-grid-layout">
+      <div style="display:flex;flex-direction:column;gap:20px;">
+        <div class="profile-card">
+          <div class="profile-card-hdr">
+            <h3>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--blue)" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              About &amp; Status
+            </h3>
+            <span style="font-size:11.5px;color:var(--text-muted);display:inline-flex;align-items:center;gap:4px;">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#f59e0b" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              Read-only
+            </span>
+          </div>
+
+          <div class="pf-field">
+            <label>About</label>
+            ${p.bio
+              ? `<div style="font-size:13.5px;line-height:1.65;color:var(--text-secondary);white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;">${escHtml(p.bio)}</div>`
+              : `<div style="font-size:12.5px;color:var(--text-muted);font-style:italic;">No bio shared yet.</div>`}
+          </div>
+
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">Presence</span>
+            <span class="pf-meta-val" style="display:inline-flex;align-items:center;gap:6px;">
+              <span class="presence-dot ${status}" style="background:${status === 'online' ? '#22c55e' : status === 'away' ? '#f59e0b' : status === 'busy' ? '#ef4444' : '#94a3b8'};"></span>
+              ${statusLabels[status] || 'Offline'}
+            </span>
+          </div>
+
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">Status Message</span>
+            <span class="pf-meta-val">${p.status_message ? escHtml(p.status_message) : '<span style="color:#94a3b8;font-style:italic;">Not set</span>'}</span>
+          </div>
+
+          <div class="pf-meta-row" style="border-bottom:none;">
+            <span class="pf-meta-label">Account Standing</span>
+            <span class="pf-meta-val">${standingHtml}</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:20px;">
+        <div class="profile-card">
+          <div class="profile-card-hdr">
+            <h3>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--blue)" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+              Academic Record &amp; Credentials
+            </h3>
+            <span class="user-role-badge ${role}">${escHtml(roleTitle)}</span>
+          </div>
+
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">${idLabel}</span>
+            <span class="pf-meta-val"><span class="report-code">${escHtml(schoolIdVal)}</span></span>
+          </div>
+
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">Institution</span>
+            <span class="pf-meta-val">Haven of Wisdom Academy</span>
+          </div>
+
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">Department</span>
+            <span class="pf-meta-val">Senior High School (SHS)</span>
+          </div>
+
+          ${p.strand ? `
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">${role === 'teacher' ? 'Handled Strand(s)' : 'Academic Strand'}</span>
+            <span class="pf-meta-val" style="color:var(--blue);font-weight:700;">${escHtml(p.strand)}</span>
+          </div>` : ''}
+
+          ${p.grade_level ? `
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">Grade Level</span>
+            <span class="pf-meta-val">${escHtml(p.grade_level)}</span>
+          </div>` : ''}
+
+          ${sectionText ? `
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">${role === 'teacher' ? 'Advisory / Handled Section' : 'Assigned Section'}</span>
+            <span class="pf-meta-val">${escHtml(sectionText)}</span>
+          </div>` : ''}
+
+          ${role === 'admin' && pos ? `
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">Administrative Position</span>
+            <span class="pf-meta-val">${escHtml(pos)}</span>
+          </div>` : (p.subjects ? `
+          <div class="pf-meta-row">
+            <span class="pf-meta-label">Handled Subjects</span>
+            <span class="pf-meta-val">${escHtml(p.subjects)}</span>
+          </div>` : '')}
+
+          <div class="pf-meta-row" style="border-bottom:none;">
+            <span class="pf-meta-label">Registration Date</span>
+            <span class="pf-meta-val">${escHtml(joinDateFormatted)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+window.buildReadOnlyProfilePage = buildReadOnlyProfilePage;
 
 /* ── STUDENT QUIZZES SORT & FILTER STATE ── */
 let studentQuizSortBy = 'pending'; // 'pending' | 'subject' | 'deadline' | 'newest' | 'title'
@@ -5980,7 +6258,7 @@ function renderPage(page) {
   window.currentPage = page;
   try { sessionStorage.setItem(`scholaria_active_page_${ROLE || 'user'}`, page); } catch (_) {}
   document.querySelectorAll('.menu-item').forEach(i => {
-    if (i.dataset.page === page) i.classList.add('active');
+    if (i.dataset.page === (page === 'viewprofile' ? viewedProfileReturnPage : page)) i.classList.add('active');
     else i.classList.remove('active');
   });
   const mainContent = document.getElementById('mainContent');

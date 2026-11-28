@@ -2559,6 +2559,28 @@ app.get('/api/users', async (req, res) => {
   res.json({ users: data || [] });
 });
 
+// Read-only profile for any signed-in user (chat avatars, people lists).
+// public.users RLS only allows reading your own row, so peers are served from
+// here. Only display-safe columns are returned; contact, address, birthdate,
+// emergency contacts and moderation fields stay private.
+app.get('/api/users/:userId/profile', async (req, res) => {
+  const profile = await requireUser(req, res);
+  if (!profile) return;
+
+  const userId = String(req.params.userId || '').trim();
+  if (!userId) return res.status(400).json({ error: 'Missing user id' });
+
+  const { data, error } = await supabaseAdmin
+    .from('users')
+    .select('id, full_name, school_id, role, strand, grade_level, section, subjects, bio, avatar_url, online_status, status_message, is_active, is_demo, created_at, last_active_at')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error) return res.status(500).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'User not found' });
+  res.json({ profile: data });
+});
+
 function collectGeminiApiKeys() {
   const sources = [
     process.env.GEMINI_API_KEY,

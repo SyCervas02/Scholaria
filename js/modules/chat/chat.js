@@ -526,9 +526,13 @@ function renderContactsList() {
     const avatarInner = (c.isGroup && c.photoUrl)
       ? `<img src="${escHtml(c.photoUrl)}" alt="Group photo" onerror="this.style.display='none';this.parentElement.textContent='👥';"/>`
       : conversationInitials(c);
+    const other = c.isGroup ? null : conversationOther(c);
+    const avatarAction = (other && other.user_id)
+      ? ` onclick="event.stopPropagation(); openUserProfileView('${escHtml(other.user_id)}')" title="View profile" style="cursor:pointer;"`
+      : '';
     return `
     <div class="contact-row ${c.id === activeConversationId ? 'active-contact' : ''} ${archivedAt ? 'contact-row-archived' : ''}" data-conv="${c.id}" onclick="openConversation('${c.id}')">
-      <div class="contact-avatar ${c.isGroup ? 'group-avatar' : ''} ${c.photoUrl ? 'has-photo' : ''}">${avatarInner}</div>
+      <div class="contact-avatar ${c.isGroup ? 'group-avatar' : ''} ${c.photoUrl ? 'has-photo' : ''}"${avatarAction}>${avatarInner}</div>
       <div class="contact-info">
         <h4>${escHtml(conversationLabel(c))}</h4>
         <span>${isUserMessagePreview ? `<span class="chat-preview-message">${escHtml(preview)}</span>` : escHtml(preview)}</span>
@@ -564,6 +568,16 @@ async function openConversation(id) {
       avatar.innerHTML = `<img src="${escHtml(conv.photoUrl)}" alt="Group photo" onerror="this.style.display='none';this.parentElement.textContent='👥';"/>`;
     } else {
       avatar.textContent = conversationInitials(conv);
+    }
+    const other = conv.isGroup ? null : conversationOther(conv);
+    if (other && other.user_id) {
+      avatar.onclick = (event) => { event.stopPropagation(); openUserProfileView(other.user_id); };
+      avatar.title = 'View profile';
+      avatar.style.cursor = 'pointer';
+    } else {
+      avatar.onclick = null;
+      avatar.title = '';
+      avatar.style.cursor = '';
     }
   }
   if (name) name.textContent = conversationLabel(conv);
@@ -607,6 +621,9 @@ function closeConversation() {
   if (avatar) {
     avatar.className = 'contact-avatar cw-placeholder-avatar';
     avatar.innerHTML = chatOutlineIcon();
+    avatar.onclick = null;
+    avatar.title = '';
+    avatar.style.cursor = '';
   }
   if (name) name.textContent = 'Your conversations';
   if (role) role.textContent = 'Stay connected, keep learning.';
@@ -1784,7 +1801,7 @@ function gcRenderAddMembersList() {
     const picked = gcAddState.selected.has(id);
     return `<label class="gc-member-row ${picked ? 'picked' : ''}" data-gc-add="${escHtml(id)}">
       <input type="checkbox" ${picked ? 'checked' : ''} onchange="gcToggleAddMember('${id}')">
-      <div class="contact-avatar" style="width:32px;height:32px;font-size:11px;">${initialsFor(c.full_name)}</div>
+      <div class="contact-avatar" style="width:32px;height:32px;font-size:11px;cursor:pointer;" onclick="event.preventDefault(); event.stopPropagation(); openUserProfileView('${escHtml(id)}')" title="View profile">${initialsFor(c.full_name)}</div>
       <div class="contact-info"><h4>${escHtml(c.full_name)}</h4><span>${escHtml(String(c.role || '').charAt(0).toUpperCase() + String(c.role || '').slice(1))}${c.school_id ? ' · ' + escHtml(c.school_id) : ''}</span></div>
     </label>`;
   }).join('') : '<div class="gc-empty-note">No eligible people to add.</div>';
@@ -1891,8 +1908,11 @@ function gcRenderMembersModal(conv) {
         <button type="button" class="gc-mini-btn" onclick="gcTogglePermission('${row.user_id}', ${!isManager})">${isManager ? 'Revoke manage' : 'Make manager'}</button>
         <button type="button" class="gc-mini-btn danger" onclick="gcRemoveMember('${row.user_id}')">Remove</button>
       </div>` : '';
+    const avatarAction = isMe
+      ? ''
+      : ` onclick="closeGroupChatModal(); openUserProfileView('${escHtml(row.user_id)}')" title="View profile"`;
     return `<div class="gc-member-row">
-      <div class="contact-avatar" style="width:34px;height:34px;font-size:12px;">${initialsFor(row.full_name)}</div>
+      <div class="contact-avatar" style="width:34px;height:34px;font-size:12px;${isMe ? '' : 'cursor:pointer;'}"${avatarAction}>${initialsFor(row.full_name)}</div>
       <div class="contact-info"><h4>${escHtml(row.full_name)}${isMe ? ' <span class="gc-you-tag">you</span>' : ''}</h4><span>${escHtml(String(row.role || '').charAt(0).toUpperCase() + String(row.role || '').slice(1))}${isManager ? ' · Manager' : ''}</span></div>
       ${actions}
     </div>`;
@@ -2296,7 +2316,7 @@ function renderNewChatModal() {
     return `
     <label class="nc-contact-row ${isSelected ? 'picked' : ''}" data-contact-id="${escHtml(String(c.id))}" style="${isDisabled ? 'opacity:0.45;cursor:not-allowed;' : ''}" title="${rowTitle}">
       <input type="checkbox" ${isSelected ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} onchange="ncToggleContact('${c.id}')">
-      <div class="contact-avatar" style="width:32px;height:32px;font-size:11px;">${initialsFor(c.full_name)}</div>
+      <div class="contact-avatar" style="width:32px;height:32px;font-size:11px;cursor:pointer;" onclick="event.preventDefault(); event.stopPropagation(); openUserProfileView('${escHtml(String(c.id))}')" title="View profile">${initialsFor(c.full_name)}</div>
       <div class="contact-info">
         <h4>${escHtml(c.full_name)}</h4>
         <span>${escHtml(c.role.charAt(0).toUpperCase() + c.role.slice(1))}${c.school_id ? ' · ' + escHtml(c.school_id) : ''}</span>

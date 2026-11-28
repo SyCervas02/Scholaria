@@ -370,6 +370,22 @@ async function adminToggleUserStatus(userId, shouldActivate, name) {
   }
 }
 
+function userRowAvatarHtml(u) {
+  const name = u.name || 'User';
+  const initials = name.split(' ').filter(Boolean).map(part => part[0]).join('').slice(0, 2).toUpperCase() || 'U';
+  const canView = Boolean(u.dbId) && !u.isDemo;
+  const palettes = {
+    admin: 'background:#0f172a;color:#f59e0b;border:1.5px solid #d97706;',
+    teacher: 'background:#fef3c7;color:#b45309;',
+    student: 'background:#e0f2fe;color:#0369a1;'
+  };
+  const palette = palettes[u.role] || palettes.student;
+  const inner = u.avatarUrl
+    ? `<img src="${escHtml(u.avatarUrl)}" alt="${escHtml(name)}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escHtml(initials)}';" />`
+    : escHtml(initials);
+  return `<div style="width:34px;height:34px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex-shrink:0;overflow:hidden;${palette}${canView ? 'cursor:pointer;' : ''}"${canView ? ` onclick="openUserProfileView('${escHtml(u.dbId)}')" title="View profile"` : ''}>${inner}</div>`;
+}
+
 function renderStudentRow(u) {
   const isAdmin = (typeof ROLE !== 'undefined' && ROLE === 'admin') || (typeof CURRENT_PROFILE !== 'undefined' && CURRENT_PROFILE?.role === 'admin');
   const isMuted = isChatMuted(u);
@@ -379,7 +395,12 @@ function renderStudentRow(u) {
     ? `<span class="action-link" style="color:#2563eb;font-weight:600;" onclick="adminUnmuteUser('${escHtml(targetId)}')">Unmute</span>`
     : `<span class="action-link" style="color:#d97706;font-weight:600;" onclick="adminMuteUser('${escHtml(targetId)}')">Mute</span>`;
   return `<tr>
-    <td style="white-space:nowrap;"><strong style="white-space:nowrap;">${escHtml(u.name)}</strong></td>
+    <td style="white-space:nowrap;">
+      <div style="display:inline-flex;align-items:center;gap:10px;white-space:nowrap;">
+        ${userRowAvatarHtml(u)}
+        <strong style="white-space:nowrap;">${escHtml(u.name)}</strong>
+      </div>
+    </td>
     <td style="white-space:nowrap;"><code style="font-size:12px;background:#f0f6ff;padding:3px 8px;border-radius:4px;color:var(--blue);font-family:'JetBrains Mono',monospace;white-space:nowrap;display:inline-block;">${escHtml(u.id)}</code></td>
     <td style="white-space:nowrap;"><span class="au-grade-pill on" style="padding:2px 8px;font-size:11px;white-space:nowrap;display:inline-block;">${escHtml(u.gradeLevel || 'Grade 11')}</span></td>
     <td style="white-space:nowrap;"><span class="role-tag student" style="white-space:nowrap;display:inline-block;">${escHtml(u.strand || 'N/A')}</span></td>
@@ -415,7 +436,12 @@ function renderTeacherRow(u) {
       </button>`;
 
   return `<tr>
-    <td style="white-space:nowrap;"><strong style="white-space:nowrap;">${escHtml(u.name)}</strong></td>
+    <td style="white-space:nowrap;">
+      <div style="display:inline-flex;align-items:center;gap:10px;white-space:nowrap;">
+        ${userRowAvatarHtml(u)}
+        <strong style="white-space:nowrap;">${escHtml(u.name)}</strong>
+      </div>
+    </td>
     <td style="white-space:nowrap;"><code style="font-size:12px;background:#fffbeb;padding:3px 8px;border-radius:4px;color:#d97706;font-family:'JetBrains Mono',monospace;white-space:nowrap;display:inline-block;">${escHtml(u.id)}</code></td>
     <td style="white-space:nowrap;"><span class="role-tag teacher" style="white-space:nowrap;display:inline-block;">${escHtml(u.subjects || u.strand || 'General')}</span></td>
     <td style="white-space:nowrap;"><span style="font-size:12px;font-weight:600;color:var(--text-secondary);white-space:nowrap;">Grade 11 & 12</span></td>
@@ -476,8 +502,13 @@ function renderDeactivatedRow(u) {
 
   return `<tr style="background:#fffafa;">
     <td style="white-space:nowrap;">
-      <strong style="color:var(--text-primary);white-space:nowrap;">${escHtml(u.name)}</strong>
-      ${u.email ? `<div style="font-size:11px;color:#94a3b8;margin-top:2px;white-space:nowrap;">${escHtml(u.email)}</div>` : ''}
+      <div style="display:inline-flex;align-items:center;gap:10px;white-space:nowrap;">
+        ${userRowAvatarHtml(u)}
+        <div>
+          <strong style="color:var(--text-primary);white-space:nowrap;">${escHtml(u.name)}</strong>
+          ${u.email ? `<div style="font-size:11px;color:#94a3b8;margin-top:2px;white-space:nowrap;">${escHtml(u.email)}</div>` : ''}
+        </div>
+      </div>
     </td>
     <td style="white-space:nowrap;">${roleBadge}</td>
     <td style="white-space:nowrap;"><code style="font-size:12px;background:#fef2f2;border:1px solid #fee2e2;padding:3px 8px;border-radius:4px;color:#b91c1c;font-family:'JetBrains Mono',monospace;white-space:nowrap;display:inline-block;">${escHtml(u.id)}</code></td>
@@ -495,22 +526,12 @@ function renderDeactivatedRow(u) {
 }
 
 function renderAdminRow(u) {
-  const initials = (u.name || 'Admin')
-    .split(' ')
-    .filter(Boolean)
-    .map(p => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase() || 'AD';
-
   const isInstitutionalEmail = !u.email || u.email.endsWith('@admin.hwa.edu.ph');
 
   return `<tr>
     <td style="white-space:nowrap;">
       <div style="display:inline-flex;align-items:center;gap:12px;white-space:nowrap;">
-        <div style="width:36px;height:36px;border-radius:10px;background:#0f172a;color:#f59e0b;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12.5px;border:1.5px solid #d97706;box-shadow:0 2px 8px rgba(0,0,0,0.12);flex-shrink:0;">
-          ${initials}
-        </div>
+        ${userRowAvatarHtml(u)}
         <div style="white-space:nowrap;">
           <strong style="color:var(--text-primary);font-size:13.5px;white-space:nowrap;">${escHtml(u.name)}</strong>
           <div style="font-size:11.5px;color:#64748b;display:flex;align-items:center;gap:4px;margin-top:2px;white-space:nowrap;">
@@ -901,6 +922,7 @@ async function loadUsersFromDB() {
         createdAt: u.created_at || null,
         lastActive: u.last_active_at || u.created_at || null,
         dbId: u.id,
+        avatarUrl: u.avatar_url || '',
         isActive: u.is_active !== false,
         isDemo: !!u.is_demo,
         origin: origin,
