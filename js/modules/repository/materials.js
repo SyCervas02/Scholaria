@@ -4144,13 +4144,9 @@ let _docPreviewReview = null;
 
 function setDocPreviewReviewMode(entry) {
   _docPreviewReview = entry || null;
-  const closeBtn = document.getElementById('docPreviewCloseBtn');
-  const dlBtn = document.getElementById('docPreviewDlBtn');
   const rejectBtn = document.getElementById('docPreviewRejectBtn');
   const acceptBtn = document.getElementById('docPreviewAcceptBtn');
   const review = !!entry;
-  if (closeBtn) closeBtn.style.display = review ? 'none' : '';
-  if (dlBtn) dlBtn.style.display = 'none';
   if (rejectBtn) rejectBtn.style.display = review ? '' : 'none';
   if (acceptBtn) acceptBtn.style.display = review ? '' : 'none';
 }
@@ -4767,7 +4763,6 @@ async function previewSubjectUploadedMaterial(id, options = {}) {
   const titleEl = document.getElementById('docPreviewTitle');
   const subEl = document.getElementById('docPreviewSubtitle');
   const bodyEl = document.getElementById('docPreviewBody');
-  const dlBtn = document.getElementById('docPreviewDlBtn');
   const headDl = document.getElementById('docPreviewHeadDl');
 
   const title = m.title || m.fileName || 'Learning Material';
@@ -4778,7 +4773,6 @@ async function previewSubjectUploadedMaterial(id, options = {}) {
 
   if (titleEl) titleEl.textContent = title;
   if (subEl) subEl.textContent = `${subject}${uploader ? ' · Uploaded by ' + uploader : ''}${date ? ' · ' + date : ''}${size ? ' · ' + size : ''}`;
-  if (dlBtn) dlBtn.onclick = () => downloadMaterial(m.id);
   if (headDl) {
     headDl.style.display = '';
     headDl.onclick = () => downloadMaterial(m.id);
@@ -4835,15 +4829,6 @@ async function previewSubjectUploadedMaterial(id, options = {}) {
   const nameHint = m.fileName || m.title || '';
   const isPptx = !isPdf && !isImage && (fileType.includes('presentation') || fileType.includes('powerpoint') || /\.(pptx|ppsx|potx)$/i.test(nameHint) || m.type === 'PPTX');
   const isDocx = !isPdf && !isImage && !isPptx && (fileType.includes('wordprocessingml') || fileType.includes('msword') || /\.docx$/i.test(nameHint) || m.type === 'DOCX');
-
-  if (dlBtn) {
-    const label = isPptx ? 'PowerPoint Presentation'
-      : (isDocx ? 'Word Document'
-      : (isImage ? 'Image'
-      : (isPdf ? 'PDF Document' : 'File')));
-    const textNode = Array.from(dlBtn.childNodes).reverse().find(n => n.nodeType === 3);
-    if (textNode) textNode.textContent = ` Download ${label}`;
-  }
 
   if (!fileUrl && !serverMissing && (m.file_url || m.url)) {
     const candidate = String(m.file_url || m.url);

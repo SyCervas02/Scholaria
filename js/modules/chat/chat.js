@@ -1030,13 +1030,11 @@ function openChatAttachmentOverview(msgId) {
   const titleEl = document.getElementById('docPreviewTitle');
   const subEl = document.getElementById('docPreviewSubtitle');
   const bodyEl = document.getElementById('docPreviewBody');
-  const dlBtn = document.getElementById('docPreviewDlBtn');
   if (!modal || !bodyEl) return;
 
   const headDl = document.getElementById('docPreviewHeadDl');
   if (headDl) { headDl.style.display = 'none'; headDl.onclick = null; }
   if (typeof setDocPreviewReviewMode === 'function') setDocPreviewReviewMode(null);
-  if (dlBtn) dlBtn.style.display = 'flex';
 
   let attach = null;
   let senderName = 'Chat Attachment';
@@ -1087,12 +1085,9 @@ function openChatAttachmentOverview(msgId) {
   const fileUrl = getChatAttachmentUrl(attach);
   window._chatOverviewAttachment = attach;
 
-  if (dlBtn) {
-    dlBtn.innerHTML = `
-      <svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke:#fff;fill:none;stroke-width:2.5;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      Download ${attach.name.split('.').pop()?.toUpperCase() || 'File'}
-    `;
-    dlBtn.onclick = () => downloadChatAttachmentFromAttach(attach);
+  if (headDl) {
+    headDl.style.display = '';
+    headDl.onclick = () => downloadChatAttachmentFromAttach(attach);
   }
 
   const isImg = (attach.mime || '').startsWith('image/') || /\.(jpe?g|png|gif|webp|svg)$/i.test(attach.name);
