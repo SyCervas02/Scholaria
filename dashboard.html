@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="css/modules/materials.css?v=20097"/>
   <link rel="stylesheet" href="css/modules/quiz.css?v=20071"/>
   <link rel="stylesheet" href="css/modules/chat.css?v=20105"/>
-  <link rel="stylesheet" href="css/modules/admin.css?v=20096"/>
+  <link rel="stylesheet" href="css/modules/admin.css?v=20097"/>
   <link rel="stylesheet" href="css/modules/courses.css"/>
   <link rel="stylesheet" href="css/modules/announcements.css?v=20099"/>
   <link rel="stylesheet" href="css/modules/interactive-quiz.css?v=20010"/>
@@ -356,17 +356,24 @@
           <h3 id="docPreviewTitle">PDF Document Preview</h3>
           <span id="docPreviewSubtitle">Learning Material</span>
         </div>
-        <button class="modal-x" onclick="closeDocPreviewModal()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button class="modal-x" id="docPreviewHeadDl" title="Download file" aria-label="Download file" style="display:none;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </button>
+          <button class="modal-x" onclick="closeDocPreviewModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
       </div>
       <div class="modal-body" id="docPreviewBody" style="background:#f1f5f9;padding:16px;"></div>
-      <div class="modal-foot">
-        <button class="pf-save" style="background:#64748b;" onclick="closeDocPreviewModal()">Close Preview</button>
+      <div class="modal-foot" id="docPreviewFoot">
+        <button class="pf-save" id="docPreviewRejectBtn" style="display:none;background:#dc2626;" onclick="rejectDocPreviewReview()">Reject</button>
+        <button class="pf-save" id="docPreviewCloseBtn" style="background:#64748b;" onclick="closeDocPreviewModal()">Close Preview</button>
         <button class="pf-save" id="docPreviewDlBtn" style="background:#0284c7;display:flex;align-items:center;gap:6px;">
           <svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke:#fff;fill:none;stroke-width:2.5;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Download PDF Document
         </button>
+        <button class="pf-save" id="docPreviewAcceptBtn" style="display:none;background:#16a34a;" onclick="acceptDocPreviewReview()">Accept</button>
       </div>
     </div>
   </div>
@@ -800,19 +807,19 @@
   <script src="js/core/notifications.js?v=20153"></script>
   <script src="js/core/hotlines.js?v=20061"></script>
   <script src="js/core/announcements.js?v=20160"></script>
-  <script src="js/modules/repository/materials.js?v=20157"></script>
+  <script src="js/modules/repository/materials.js?v=20158"></script>
   <script src="js/modules/quizzes/take-quiz.js?v=20099"></script>
   <script src="js/modules/quizzes/interactive-player.js?v=20105"></script>
   <script src="js/modules/quizzes/item-analysis.js?v=20076"></script>
   <script src="js/modules/quizzes/quiz-generator.js?v=20152"></script>
-  <script src="js/modules/chat/chat.js?v=20152"></script>
-  <script src="js/modules/admin/user-management.js?v=20153"></script>
+  <script src="js/modules/chat/chat.js?v=20153"></script>
+  <script src="js/modules/admin/user-management.js?v=20154"></script>
   <script src="js/modules/admin/report-generator.js?v=20090"></script>
   <script src="js/modules/admin/rooms-management.js?v=20110"></script>
   <script src="js/modules/courses.js?v=20009"></script>
-  <script src="js/core/sidebar.js?v=20125"></script>
+  <script src="js/core/sidebar.js?v=20126"></script>
   <script src="js/core/search.js?v=20017"></script>
-  <script src="js/core/auth.js?v=20105"></script>
+  <script src="js/core/auth.js?v=20106"></script>
 </body>
 </html>
 

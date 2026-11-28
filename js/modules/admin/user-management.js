@@ -3322,9 +3322,7 @@ function buildCredentialSlipCardHtml(slip, index = 0) {
       ? 'Senior High Faculty'
       : 'Senior High Student';
 
-  const portalUrl = slip.role === 'admin'
-    ? `${window.location.origin}/admin-login.html`
-    : `${window.location.origin}/login.html`;
+  const portalUrl = `${window.location.origin}/login.html`;
 
   const createdTimeStr = formatExactDateTime(slip.created_at || slip.createdAt || Date.now());
   const creatorName = slip.created_by?.name || (typeof CURRENT_PROFILE !== 'undefined' && CURRENT_PROFILE?.full_name) || 'Institutional Administration';

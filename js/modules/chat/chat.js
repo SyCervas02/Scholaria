@@ -1033,6 +1033,11 @@ function openChatAttachmentOverview(msgId) {
   const dlBtn = document.getElementById('docPreviewDlBtn');
   if (!modal || !bodyEl) return;
 
+  const headDl = document.getElementById('docPreviewHeadDl');
+  if (headDl) { headDl.style.display = 'none'; headDl.onclick = null; }
+  if (typeof setDocPreviewReviewMode === 'function') setDocPreviewReviewMode(null);
+  if (dlBtn) dlBtn.style.display = 'flex';
+
   let attach = null;
   let senderName = 'Chat Attachment';
   let createdAt = new Date().toISOString();

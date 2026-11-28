@@ -4187,8 +4187,8 @@ function adminPage(page) {
       const activeAdmins = admins.filter(u=>u.isActive!==false && u.is_active!==false).length;
       const sections = typeof managedSections !== 'undefined' ? managedSections : [];
       const entries = typeof approvalEntries==='function' ? approvalEntries().filter(e=>e.status==='pending') : [];
-      const pendingHandouts = entries.filter(e => !e.isQuiz && e.type !== 'quiz').length;
-      const pendingQuizzes = entries.filter(e => e.isQuiz || e.type === 'quiz').length;
+      const pendingHandouts = entries.filter(e => e.kind !== 'quiz').length;
+      const pendingQuizzes = entries.filter(e => e.kind === 'quiz').length;
       // Real pending approvals that carry a deadline, sorted soonest-first so admins can
       // approve them before the deadline is reached (replaces the old placeholder dates).
       const quizzesRef = typeof customQuizzes !== 'undefined' ? customQuizzes : [];
@@ -4258,7 +4258,7 @@ function adminPage(page) {
       ];
 
       const queueItems = entries.length ? entries.slice(0, 4).map((item, idx) => {
-        const isQ = item.isQuiz || item.type === 'quiz';
+        const isQ = item.kind === 'quiz' || item.isQuiz || /quiz/i.test(item.type || '');
         return {
           title: item.title || 'Instructional Material',
           author: item.author || item.uploaded_by || 'Haven Faculty',
@@ -4295,6 +4295,7 @@ function adminPage(page) {
         const isQ = m.type === 'quiz';
         const isPend = m.status === 'pending';
         return {
+          id: m.id,
           subj: m.subject || m.title || 'General Subject',
           user: m.uploaded_by || m.author || 'Haven Faculty',
           type: isQ ? 'Quiz' : 'Handout',
@@ -4304,7 +4305,7 @@ function adminPage(page) {
           isPending: isPend
         };
       }) : [
-        { subj: 'No instructional materials uploaded yet', user: 'System', type: 'Info', isQuiz: false, time: '—', status: 'None', isPending: false }
+        { id: null, subj: 'No instructional materials uploaded yet', user: 'System', type: 'Info', isQuiz: false, time: '—', status: 'None', isPending: false }
       ];
 
       // Dynamic real strand distribution
@@ -4436,7 +4437,7 @@ function adminPage(page) {
                     ${item.icon}
                   </div>
                   <div class="ad-queue-meta">
-                    <div class="ad-queue-title">${item.title}</div>
+                    <div class="ad-queue-title" ${item.kind !== 'none' ? `style="cursor:pointer;" onclick="openDashboardApprovalReview('${item.kind}', '${escHtml(String(item.id))}')"` : ''}>${item.title}</div>
                     <div class="ad-queue-author">${item.author}</div>
                   </div>
                   <span class="ad-queue-pill ${item.isQuiz ? 'quiz' : 'handout'}">${item.type}</span>
@@ -4445,9 +4446,7 @@ function adminPage(page) {
                     <div>${item.time2}</div>
                   </div>
                   <div class="ad-queue-actions">
-                    <button type="button" class="ad-btn-review" onclick="renderPage('approval')">Review</button>
-                    <button type="button" class="ad-btn-approve" onclick="approveDashboardQueueItem('${item.kind}', '${escHtml(String(item.id))}')">Approve</button>
-                    <button type="button" class="ad-btn-dots" onclick="renderPage('approval')">${adSvg.dots}</button>
+                    <button type="button" class="ad-btn-review" ${item.kind !== 'none' ? `onclick="openDashboardApprovalReview('${item.kind}', '${escHtml(String(item.id))}')"` : 'disabled'}>Review</button>
                   </div>
                 </div>
               `).join('')}
@@ -4613,7 +4612,7 @@ function adminPage(page) {
                 </thead>
                 <tbody>
                   ${matRows.map(m => `
-                    <tr>
+                    <tr ${m.id ? `class="ad-mat-row" style="cursor:pointer;" onclick="openDashboardMaterialRow('${escHtml(String(m.id))}', ${m.isPending ? 'true' : 'false'})"` : ''}>
                       <td style="font-weight:600;">${m.subj}</td>
                       <td style="color:#64748b;">${m.user}</td>
                       <td>
@@ -5681,25 +5680,45 @@ let currentPage = 'dashboard';
 window.currentPage = 'dashboard';
 let materialsPollTimer = null;
 
-// Dashboard "Pending Approval Queue" shortcut: approve in place and refresh
-// the dashboard so the approved item leaves the queue immediately.
-async function approveDashboardQueueItem(kind, id) {
-  if (!id || id === 'none') return;
-  try {
-    if (kind === 'quiz' && typeof approveQuiz === 'function') {
-      await approveQuiz(id);
-    } else if (typeof approveMaterial === 'function') {
-      await approveMaterial(id);
-    } else {
+// Dashboard "Pending Approval Queue" shortcut: open the approval page and
+// immediately surface that item's review modal.
+function openDashboardApprovalReview(kind, id) {
+  if (!kind || kind === 'none' || !id || id === 'none') return;
+  if (typeof approvalView !== 'undefined' && approvalView) approvalView.tab = 'pending';
+  renderPage('approval');
+  let tries = 0;
+  const open = () => {
+    const ready = kind === 'quiz'
+      ? (typeof customQuizzes !== 'undefined' && customQuizzes.some(q => String(q.id) === String(id)))
+      : (typeof materialsData !== 'undefined' && materialsData.some(m => String(m.id) === String(id)));
+    if (!ready && tries < 6) {
+      tries++;
+      setTimeout(open, 250);
       return;
     }
-    if (typeof renderPage === 'function') renderPage(currentPage || 'dashboard');
-  } catch (err) {
-    console.error('approveDashboardQueueItem error:', err);
-    if (typeof showToast === 'function') showToast('Unable to approve this item. Please try again.', 'error');
-  }
+    if (typeof reviewApprovalEntry !== 'function') return;
+    try {
+      Promise.resolve(reviewApprovalEntry(kind, String(id))).catch(err => console.warn('Review open failed:', err));
+    } catch (err) {
+      console.warn('Review open failed:', err);
+    }
+  };
+  setTimeout(open, 150);
 }
-window.approveDashboardQueueItem = approveDashboardQueueItem;
+window.openDashboardApprovalReview = openDashboardApprovalReview;
+
+function openDashboardMaterialRow(id, isPending) {
+  if (!id) return;
+  if (isPending) {
+    openDashboardApprovalReview('material', id);
+    return;
+  }
+  renderPage('materials');
+  setTimeout(() => {
+    if (typeof previewSubjectUploadedMaterial === 'function') previewSubjectUploadedMaterial(id);
+  }, 300);
+}
+window.openDashboardMaterialRow = openDashboardMaterialRow;
 
 function renderPage(page) {
   currentPage = page;

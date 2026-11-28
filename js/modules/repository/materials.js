@@ -4140,12 +4140,51 @@ function previewSubjectPdf(courseId, docId) {
   previewSubjectUploadedMaterial(docId);
 }
 
+let _docPreviewReview = null;
+
+function setDocPreviewReviewMode(entry) {
+  _docPreviewReview = entry || null;
+  const closeBtn = document.getElementById('docPreviewCloseBtn');
+  const dlBtn = document.getElementById('docPreviewDlBtn');
+  const rejectBtn = document.getElementById('docPreviewRejectBtn');
+  const acceptBtn = document.getElementById('docPreviewAcceptBtn');
+  const review = !!entry;
+  if (closeBtn) closeBtn.style.display = review ? 'none' : '';
+  if (dlBtn) dlBtn.style.display = 'none';
+  if (rejectBtn) rejectBtn.style.display = review ? '' : 'none';
+  if (acceptBtn) acceptBtn.style.display = review ? '' : 'none';
+}
+
+function acceptDocPreviewReview() {
+  const review = _docPreviewReview;
+  if (!review) return;
+  closeDocPreviewModal();
+  if (review.kind === 'quiz') {
+    approveQuiz(review.id);
+  } else {
+    approveMaterial(review.id);
+  }
+}
+window.acceptDocPreviewReview = acceptDocPreviewReview;
+
+function rejectDocPreviewReview() {
+  const review = _docPreviewReview;
+  if (!review) return;
+  closeDocPreviewModal();
+  showDenyReasonPanel(review.kind, review.id);
+}
+window.rejectDocPreviewReview = rejectDocPreviewReview;
+
 function closeDocPreviewModal() {
   const modal = document.getElementById('docPreviewModal');
   if (modal) modal.classList.remove('active');
   const bodyEl = document.getElementById('docPreviewBody');
   if (bodyEl) bodyEl.innerHTML = '';
+  const headDl = document.getElementById('docPreviewHeadDl');
+  if (headDl) headDl.style.display = 'none';
+  setDocPreviewReviewMode(null);
 }
+window.closeDocPreviewModal = closeDocPreviewModal;
 
 function downloadSubjectPdf(courseId, docId) {
   const course = (typeof COURSES_DATABASE !== 'undefined') ? COURSES_DATABASE.find(c => c.id === courseId) : null;
@@ -4691,7 +4730,7 @@ async function renderDocxPreview(bodyEl, fileUrl, m, title) {
   }
 }
 
-async function previewSubjectUploadedMaterial(id) {
+async function previewSubjectUploadedMaterial(id, options = {}) {
   let m = materialsData.find(mat => String(mat.id) === String(id)) || 
             getCustomMaterialsFromStorage().find(mat => String(mat.id) === String(id)) ||
             (typeof STUDENT_DEFAULT_MATERIALS !== 'undefined' ? STUDENT_DEFAULT_MATERIALS.find(mat => String(mat.id) === String(id)) : null);
@@ -4729,6 +4768,7 @@ async function previewSubjectUploadedMaterial(id) {
   const subEl = document.getElementById('docPreviewSubtitle');
   const bodyEl = document.getElementById('docPreviewBody');
   const dlBtn = document.getElementById('docPreviewDlBtn');
+  const headDl = document.getElementById('docPreviewHeadDl');
 
   const title = m.title || m.fileName || 'Learning Material';
   const uploader = resolveMaterialUploaderName(m);
@@ -4739,6 +4779,11 @@ async function previewSubjectUploadedMaterial(id) {
   if (titleEl) titleEl.textContent = title;
   if (subEl) subEl.textContent = `${subject}${uploader ? ' · Uploaded by ' + uploader : ''}${date ? ' · ' + date : ''}${size ? ' · ' + size : ''}`;
   if (dlBtn) dlBtn.onclick = () => downloadMaterial(m.id);
+  if (headDl) {
+    headDl.style.display = '';
+    headDl.onclick = () => downloadMaterial(m.id);
+  }
+  setDocPreviewReviewMode(options.review ? { kind: 'material', id: String(m.id) } : null);
 
   if (!bodyEl) return;
   if (modal) modal.classList.add('active');
@@ -4847,78 +4892,6 @@ async function previewSubjectUploadedMaterial(id) {
 // Content Approval presentation state; approval and denial use the existing handlers.
 const approvalView = { tab: 'pending', search: '', type: '', subject: '', page: 1 };
 
-function isEntryArchived(dbStatus) {
-  return String(dbStatus || '').toLowerCase() === 'archived';
-}
-
-async function toggleArchiveApprovalEntry(kind, id) {
-  const strId = String(id);
-  const list = kind === 'quiz'
-    ? (typeof customQuizzes !== 'undefined' ? customQuizzes : [])
-    : (Array.isArray(materialsData) ? materialsData : []);
-  const item = list.find(entry => String(entry.id) === strId);
-  const wasArchived = isEntryArchived(item?.status);
-  const nextStatus = wasArchived ? 'pending' : 'archived';
-
-  document.querySelectorAll('.ca-more-menu.show').forEach(m => m.classList.remove('show'));
-
-  const { data: { session } } = await db.auth.getSession().catch(() => ({ data: {} }));
-  if (!session || !session.access_token) {
-    showToast('Your session expired. Please log in again.', 'error');
-    return;
-  }
-
-  const url = kind === 'quiz'
-    ? `${API_BASE}/api/quizzes/${encodeURIComponent(strId)}/status`
-    : `${API_BASE}/api/materials/${encodeURIComponent(strId)}/status`;
-  try {
-    const res = await fetch(url, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${session.access_token}`
-      },
-      body: JSON.stringify({ status: nextStatus })
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      showToast(data.error || 'Could not update the archive. Please try again.', 'error');
-      return;
-    }
-  } catch (err) {
-    console.warn('Archive update failed:', err);
-    showToast('Could not update the archive. Please check your connection.', 'error');
-    return;
-  }
-
-  if (item) item.status = nextStatus;
-  showToast(wasArchived ? 'Item unarchived and returned to the review queue' : 'Item moved to Archive', 'success');
-
-  const wrap = document.getElementById('approvalListWrap');
-  if (wrap) wrap.innerHTML = renderApprovalMaterialRows();
-  if (typeof updateApprovalBadge === 'function') updateApprovalBadge();
-}
-window.toggleArchiveApprovalEntry = toggleArchiveApprovalEntry;
-
-function toggleApprovalMenu(event) {
-  event.stopPropagation();
-  const btn = event.currentTarget || (event.target && event.target.closest('.ca-more-btn'));
-  const wrap = btn ? btn.closest('.ca-more-wrap') : null;
-  const menu = wrap ? wrap.querySelector('.ca-more-menu') : null;
-  const isOpen = menu?.classList.contains('show');
-  document.querySelectorAll('.ca-more-menu.show').forEach(m => m.classList.remove('show'));
-  if (menu && !isOpen) {
-    menu.classList.add('show');
-  }
-}
-
-if (typeof window !== 'undefined' && !window._caMenuListenerAdded) {
-  window._caMenuListenerAdded = true;
-  document.addEventListener('click', () => {
-    document.querySelectorAll('.ca-more-menu.show').forEach(m => m.classList.remove('show'));
-  });
-}
-
 function approvalIcon(name) {
   const paths = {
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l5 3"/>',
@@ -4966,8 +4939,8 @@ function approvalEntries() {
 
   return [
     ...allMaterials.map(m => {
-      const isArchived = isEntryArchived(m.status);
-      const status = isArchived ? 'archived' : (m.status || 'pending');
+      // Items archived by the retired archive feature return to the review queue.
+      const status = m.status === 'archived' ? 'pending' : (m.status || 'pending');
       return {
         id: m.id,
         kind: 'material',
@@ -4976,13 +4949,11 @@ function approvalEntries() {
         subject: m.subject || 'General',
         name: resolveMaterialUploaderName(m),
         date: m.created_at,
-        status,
-        isArchived
+        status
       };
     }),
     ...allQuizzes.map(q => {
-      const isArchived = isEntryArchived(q.status);
-      const status = isArchived ? 'archived' : (q.status === 'active' ? 'approved' : (q.status || 'pending'));
+      const status = q.status === 'archived' ? 'pending' : (q.status === 'active' ? 'approved' : (q.status || 'pending'));
       const authorUser = users.find(u => u.dbId === q.createdBy || u.id === q.createdBy || (q.createdBy && String(u.dbId).toLowerCase() === String(q.createdBy).toLowerCase()));
       const uploaderName = q.createdByName || q.author || q.uploaded_by_name || authorUser?.name || authorUser?.full_name || 'Teacher';
       const isInteractive = q.quiz_type === 'interactive' || q.type === 'interactive';
@@ -4994,11 +4965,10 @@ function approvalEntries() {
         subject: q.subject || 'General',
         name: uploaderName,
         date: q.createdAt,
-        status,
-        isArchived
+        status
       };
     })
-  ].filter(e => ['pending', 'approved', 'archived'].includes(e.status)).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+  ].filter(e => ['pending', 'approved'].includes(e.status)).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 }
 
 function setApprovalView(key, value) {
@@ -5063,8 +5033,6 @@ function renderApprovalMaterialRows() {
   const rows = filtered.slice(offset, offset + 5).map(e => {
     const args = escHtml(JSON.stringify(e.kind) + ',' + JSON.stringify(String(e.id)));
     const date = new Date(e.date);
-    const isItemArchived = e.status === 'archived' || e.isArchived || approvalView.tab === 'archived';
-    const archiveLabel = isItemArchived ? 'Unarchive' : 'Archive';
     return `<tr>
       <td><div class="ca-content"><span class="ca-file ${e.kind}">${approvalIcon('file')}</span><div><strong>${escHtml(e.title)}</strong><small>${escHtml(e.type)} &middot; ${escHtml(e.subject)}</small></div></div></td>
       <td><div class="ca-person"><span class="ca-avatar">${escHtml(initialsFor(e.name))}</span><div>${escHtml(e.name)}<small>Teacher</small></div></div></td>
@@ -5072,21 +5040,14 @@ function renderApprovalMaterialRows() {
       <td>
         <div class="ca-actions">
           <button class="ca-review" onclick="reviewApprovalEntry(${args})">${approvalIcon('eye')} Review</button>
-          ${e.status === 'pending' ? `<button class="ca-approve" title="Approve" aria-label="Approve ${escHtml(e.title)}" onclick="runApprovalAction(${args},true)">${approvalIcon('check')}</button><button class="ca-reject" title="Deny" aria-label="Deny ${escHtml(e.title)}" onclick="runApprovalAction(${args},false)">${approvalIcon('close')}</button>` : ''}
-          <div class="ca-more-wrap">
-            <button class="ca-more-btn" title="More options" aria-label="More options" onclick="toggleApprovalMenu(event)">${approvalIcon('dots')}</button>
-            <div class="ca-more-menu">
-              <button class="ca-menu-item" onclick="toggleArchiveApprovalEntry('${e.kind}', '${escHtml(String(e.id))}')">${approvalIcon('archive')} ${archiveLabel}</button>
-            </div>
-          </div>
         </div>
       </td>
     </tr>`;
   }).join('');
   return `<div class="ca-heading"><h2>Content Approval</h2><div class="ca-heading-actions"><button class="ca-button ca-primary" onclick="refreshApprovalView()">${iconRefresh()} Refresh</button></div></div>
     <div class="ca-banner"><h3>Approval Queue</h3><p>All materials and quizzes submitted by teachers require your approval before they become visible to students.</p></div>
-    <div class="ca-stats">${[['pending','Pending review','clock'],['approved','Approved','check'],['archived','Archive','archive']].map(([status,label,icon]) => `<div class="ca-stat ${status} ${approvalView.tab === status ? 'active' : ''}" onclick="setApprovalView('tab','${status}')" role="button" tabindex="0" title="Click to filter ${label}"><div class="ca-stat-icon">${approvalIcon(icon)}</div><div><span>${label}</span><strong>${counts(status)}</strong></div></div>`).join('')}</div>
-    <div class="ca-panel"><div class="ca-tabs" aria-label="Submission status">${[['pending',`Pending (${counts('pending')})`],['approved','Approved'],['archived',`Archive (${counts('archived')})`]].map(([status,label]) => `<button aria-pressed="${approvalView.tab === status}" class="${approvalView.tab === status ? 'active' : ''}" onclick="setApprovalView('tab','${status}')">${label}</button>`).join('')}</div>
+    <div class="ca-stats">${[['pending','Pending review','clock'],['approved','Approved','check']].map(([status,label,icon]) => `<div class="ca-stat ${status} ${approvalView.tab === status ? 'active' : ''}" onclick="setApprovalView('tab','${status}')" role="button" tabindex="0" title="Click to filter ${label}"><div class="ca-stat-icon">${approvalIcon(icon)}</div><div><span>${label}</span><strong>${counts(status)}</strong></div></div>`).join('')}</div>
+    <div class="ca-panel"><div class="ca-tabs" aria-label="Submission status">${[['pending',`Pending (${counts('pending')})`],['approved','Approved']].map(([status,label]) => `<button aria-pressed="${approvalView.tab === status}" class="${approvalView.tab === status ? 'active' : ''}" onclick="setApprovalView('tab','${status}')">${label}</button>`).join('')}</div>
     <div class="ca-filters"><label class="ca-search">${approvalIcon('search')}<input id="caSearch" aria-label="Search submissions" placeholder="Search submissions..." value="${escHtml(approvalView.search)}" oninput="setApprovalView('search',this.value)"></label><select aria-label="Content type" onchange="setApprovalView('type',this.value)"><option value="">All content types</option>${options('type')}</select><select aria-label="Subject" onchange="setApprovalView('subject',this.value)"><option value="">All subjects</option>${options('subject')}</select></div>
     <div class="ca-table-wrap"><table class="ca-table"><thead><tr><th scope="col">Content</th><th scope="col">Submitted by</th><th scope="col">Date submitted</th><th scope="col">Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="ca-empty">No submissions found.</td></tr>'}</tbody></table></div>
     <div class="ca-footer"><span>Showing ${Math.min(5, filtered.length - offset)} of ${filtered.length} submissions</span><nav class="ca-pagination" aria-label="Submission pages">${approvalView.page > 1 ? `<button aria-label="Previous page" onclick="setApprovalView('page',${approvalView.page - 1})">&#8249;</button>` : ''}${Array.from({ length: Math.min(3, pages) }, (_, i) => Math.max(1, Math.min(approvalView.page - 1, pages - 2)) + i).map(page => `<button aria-label="Page ${page}" ${page === approvalView.page ? 'aria-current="page"' : ''} class="${page === approvalView.page ? 'active' : ''}" onclick="setApprovalView('page',${page})">${page}</button>`).join('')}<button aria-label="Next page" ${approvalView.page === pages ? 'disabled' : ''} onclick="setApprovalView('page',${approvalView.page + 1})">&#8250;</button></nav></div></div>`;
@@ -5263,16 +5224,20 @@ async function reviewApprovalEntry(kind, id) {
       showToast('Material not found. Please refresh the approval queue.', 'error');
       return;
     }
-    // Same rich preview modal used in the Materials Manager.
-    return previewSubjectUploadedMaterial(material.id);
+    // Same rich preview modal used in the Materials Manager, with review actions.
+    return previewSubjectUploadedMaterial(material.id, { review: true });
   }
   const quiz = customQuizzes.find(q => String(q.id) === id);
   if (!quiz) return;
   const dialog = document.createElement('dialog');
   dialog.className = 'ca-review-dialog';
   dialog.setAttribute('aria-labelledby', 'caReviewTitle');
-  dialog.innerHTML = `<form method="dialog"><button class="ca-dialog-close" aria-label="Close review">&times;</button></form><h2 id="caReviewTitle">${escHtml(quiz.title)}</h2><p>${escHtml(quiz.subject || 'General')}</p>${(quiz.questions || []).map((q, i) => quizReviewQuestionHTML(q, i)).join('') || '<p>No questions available.</p>'}`;
+  dialog.innerHTML = `<form method="dialog"><button class="ca-dialog-close" aria-label="Close review">&times;</button></form><h2 id="caReviewTitle">${escHtml(quiz.title)}</h2><p>${escHtml(quiz.subject || 'General')}</p>${(quiz.questions || []).map((q, i) => quizReviewQuestionHTML(q, i)).join('') || '<p>No questions available.</p>'}<div class="ca-review-actions"><button type="button" class="ca-review-reject">Reject</button><button type="button" class="ca-review-accept">Accept</button></div>`;
   dialog.addEventListener('close', () => dialog.remove());
+  const rejectBtn = dialog.querySelector('.ca-review-reject');
+  const acceptBtn = dialog.querySelector('.ca-review-accept');
+  if (rejectBtn) rejectBtn.addEventListener('click', () => { dialog.close(); showDenyReasonPanel('quiz', quiz.id); });
+  if (acceptBtn) acceptBtn.addEventListener('click', () => { dialog.close(); approveQuiz(quiz.id); });
   document.body.appendChild(dialog);
   dialog.showModal();
 }

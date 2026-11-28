@@ -161,7 +161,7 @@ async function triggerAfkSessionTimeout() {
   } catch (_) {}
 
   const isAdm = (typeof ROLE !== 'undefined' && ROLE === 'admin') || (typeof CURRENT_PROFILE !== 'undefined' && CURRENT_PROFILE?.role === 'admin');
-  const targetLogin = isAdm ? 'admin-login.html?afk=1' : 'login.html?afk=1';
+  const targetLogin = isAdm ? 'login.html?afk=1&role=admin' : 'login.html?afk=1';
   window.location.href = targetLogin;
 }
 
