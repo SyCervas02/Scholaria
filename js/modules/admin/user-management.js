@@ -3977,7 +3977,7 @@ function renderAddUserModal() {
             <div style="font-size:11px;color:var(--text-muted);margin-top:5px;">
               ${addUser.adminPosition === 'IT Head'
                 ? 'IT Head \u2014 user management, sections &amp; rooms, and student-count oversight.'
-                : 'School Head \u2014 content approval, reports, sections &amp; rooms.'}
+                : 'School Head \u2014 content approval, reports, and academic governance.'}
             </div>
           </div>
           <div class="au-name-grid" style="margin-bottom:0;">

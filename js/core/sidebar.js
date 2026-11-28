@@ -58,7 +58,7 @@ function visibleSidebarItems(role) {
   if (role !== 'admin') return items;
   const pos = adminPosition();
   if (pos === 'IT Head') return items.filter(i => ADMIN_IT_HEAD_PAGES.includes(i.page));
-  if (pos === 'School Head') return items.filter(i => i.page !== 'users');
+  if (pos === 'School Head') return items.filter(i => !['users', 'sections', 'rooms'].includes(i.page));
   return items;
 }
 window.visibleSidebarItems = visibleSidebarItems;
@@ -4492,8 +4492,10 @@ function adminPage(page) {
   switch(page) {
     case 'dashboard': {
       const isDemo = !!CURRENT_PROFILE?.is_demo;
-      // School Heads see the operational dashboard but do not manage accounts.
+      // School Heads see the operational dashboard but do not manage accounts,
+// sections or rooms.
       const canManageUsers = adminPosition() !== 'School Head';
+      const canManageInfrastructure = adminPosition() !== 'School Head';
       const users = typeof registeredUsers !== 'undefined' ? registeredUsers : [];
       const students = users.filter(u=>u.role==='student');
       const teachers = users.filter(u=>u.role==='teacher');
@@ -4930,8 +4932,10 @@ function adminPage(page) {
 
         <!-- ── 8 METRIC CARDS ROW ── -->
         <div class="ad-metrics">
-          ${metricsData.map(m => `
-            <div class="ad-m-card" onclick="renderPage('${m.page}')">
+          ${metricsData.map(m => {
+            const canOpen = adminPageAllowed(m.page);
+            return `
+            <div class="ad-m-card"${canOpen ? ` onclick="renderPage('${m.page}')"` : ' style="cursor:default;"'}>
               <div class="ad-m-card-top">
                 <div class="ad-m-icon" style="background:${m.bg};color:${m.color};">
                   ${m.icon}
@@ -4942,8 +4946,8 @@ function adminPage(page) {
                 </div>
               </div>
               <div class="ad-m-foot">${m.sub}</div>
-            </div>
-          `).join('')}
+            </div>`;
+          }).join('')}
         </div>
 
         <!-- ── ROW 2: PRIMARY GRID ── -->
@@ -5182,13 +5186,13 @@ function adminPage(page) {
                 </div>
                 <span class="ad-sc-arrow">&rsaquo;</span>
               </button>` : ''}
-              <button type="button" class="ad-shortcut-btn" onclick="renderPage('sections')">
+              ${canManageInfrastructure ? `<button type="button" class="ad-shortcut-btn" onclick="renderPage('sections')">
                 <div class="ad-sc-left">
                   <span class="ad-sc-icon">${adSvg.doc}</span>
                   <span>Manage Sections</span>
                 </div>
                 <span class="ad-sc-arrow">&rsaquo;</span>
-              </button>
+              </button>` : ''}
               <button type="button" class="ad-shortcut-btn" onclick="renderPage('reports'); if(typeof setAdminReportsTab==='function') setAdminReportsTab('census');">
                 <div class="ad-sc-left">
                   <span class="ad-sc-icon">${adSvg.temple}</span>
@@ -5203,13 +5207,13 @@ function adminPage(page) {
                 </div>
                 <span class="ad-sc-arrow">&rsaquo;</span>
               </button>
-              <button type="button" class="ad-shortcut-btn" onclick="renderPage('rooms')">
+              ${canManageInfrastructure ? `<button type="button" class="ad-shortcut-btn" onclick="renderPage('rooms')">
                 <div class="ad-sc-left">
                   <span class="ad-sc-icon">${adSvg.room}</span>
                   <span>Manage Rooms</span>
                 </div>
                 <span class="ad-sc-arrow">&rsaquo;</span>
-              </button>
+              </button>` : ''}
               <button type="button" class="ad-shortcut-btn" onclick="renderPage('reports'); if(typeof setAdminReportsTab==='function') setAdminReportsTab('census');">
                 <div class="ad-sc-left">
                   <span class="ad-sc-icon">${adSvg.audit}</span>
