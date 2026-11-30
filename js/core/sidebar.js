@@ -433,6 +433,336 @@ function getCustomClassRecEntries() {
   }
 }
 
+let classRecEntryMode = 'multiple';
+let classRecEntrySection = '';
+let classRecEntryQuiz = '';
+let classRecEntrySubject = '';
+let classRecEntryStudents = new Set();
+let classRecEntryScores = {};
+let classRecExcelFileName = '';
+let classRecExcelRows = [];
+
+function classRecStudentKey(student) {
+  return String(student?.dbId || student?.id || student?.school_id || student?.name || '');
+}
+
+function classRecStudentId(student) {
+  return String(student?.school_id || student?.student_id || student?.id || student?.dbId || '');
+}
+
+function getClassRecEntrySections() {
+  if (typeof ROLE !== 'undefined' && ROLE === 'teacher') {
+    return typeof getTeacherAnalysisSections === 'function' ? getTeacherAnalysisSections() :
+      (CURRENT_PROFILE?.section || '').split(',').map(s => s.trim()).filter(Boolean);
+  }
+  const active = (typeof managedSections !== 'undefined' ? managedSections : [])
+    .filter(s => !s.isArchived).map(s => s.name).filter(Boolean);
+  return active.length ? active : (typeof SECTIONS !== 'undefined' ? [...SECTIONS] : []);
+}
+
+function getClassRecEntryStudents(section = classRecEntrySection) {
+  if (!section || typeof registeredUsers === 'undefined') return [];
+  return registeredUsers.filter(student => {
+    const active = student.isActive !== false && student.is_active !== false;
+    const assigned = String(student.section || '').trim().toLowerCase() === String(section).trim().toLowerCase();
+    const isStudent = String(student.role || '').toLowerCase() === 'student';
+    const teacherAllowed = typeof ROLE === 'undefined' || ROLE !== 'teacher' || teacherCoversStudent(student, CURRENT_PROFILE);
+    const notArchived = typeof isSectionArchived !== 'function' || !isSectionArchived(student.section || '');
+    return active && assigned && isStudent && teacherAllowed && notArchived;
+  }).sort((a, b) => String(a.name || a.full_name || '').localeCompare(String(b.name || b.full_name || '')));
+}
+
+function toggleClassRecAddMenu() {
+  document.getElementById('classRecAddMenu')?.classList.toggle('open');
+}
+
+function classRecAddMenuHtml() {
+  return `<div class="cr-add-menu-wrap">
+    <button type="button" class="cr-add-main" onclick="toggleClassRecAddMenu()"><span>＋</span> Add Entries <span class="cr-add-chevron">⌄</span></button>
+    <div class="cr-add-menu" id="classRecAddMenu">
+      <button type="button" onclick="openAddClassRecordModal('multiple')"><span>☷</span>Enter Multiple Scores</button>
+      <button type="button" onclick="openAddClassRecordModal('excel')"><span>▧</span>Import from Excel</button>
+    </div>
+  </div>`;
+}
+
+function openAddClassRecordModal(mode = 'multiple') {
+  classRecEntryMode = mode === 'excel' ? 'excel' : 'multiple';
+  classRecEntrySection = classRecExpandedSection || '';
+  classRecEntryQuiz = '';
+  classRecEntrySubject = '';
+  classRecEntryStudents = new Set();
+  classRecEntryScores = {};
+  classRecExcelFileName = '';
+  classRecExcelRows = [];
+  if (classRecEntrySection) classRecEntryStudents = new Set(getClassRecEntryStudents().map(classRecStudentKey));
+  const modal = document.getElementById('classRecModal');
+  if (!modal) return;
+  const title = document.getElementById('crEntryTitle');
+  const subtitle = document.getElementById('crEntrySubtitle');
+  if (title) title.textContent = classRecEntryMode === 'excel' ? 'Import Scores from Excel' : 'Enter Multiple Scores';
+  if (subtitle) subtitle.textContent = classRecEntryMode === 'excel'
+    ? 'Upload, review, and save student scores together.'
+    : 'Add scores for several students in one assessment.';
+  renderClassRecordEntryModal();
+  modal.classList.add('active');
+  document.getElementById('classRecAddMenu')?.classList.remove('open');
+}
+
+function closeAddClassRecordModal() {
+  document.getElementById('classRecModal')?.classList.remove('active');
+}
+
+function setClassRecEntrySection(section) {
+  classRecEntrySection = section || '';
+  classRecExcelRows = [];
+  classRecExcelFileName = '';
+  classRecEntryScores = {};
+  classRecEntryStudents = new Set(getClassRecEntryStudents().map(classRecStudentKey));
+  renderClassRecordEntryModal();
+}
+
+function setClassRecEntryQuiz(quizId) {
+  classRecEntryQuiz = quizId || '';
+  const quiz = getClassRecordQuizzes().find(q => String(q.id) === String(classRecEntryQuiz));
+  classRecEntrySubject = quiz?.subject || quiz?.subject_name || classRecEntrySubject || '';
+  renderClassRecordEntryModal();
+}
+
+function toggleClassRecEntryStudent(input) {
+  const key = input?.dataset?.studentKey;
+  if (!key) return;
+  if (input.checked) classRecEntryStudents.add(key);
+  else classRecEntryStudents.delete(key);
+  renderClassRecordEntryModal();
+}
+
+function selectAllClassRecEntryStudents(checked) {
+  classRecEntryStudents = checked
+    ? new Set(getClassRecEntryStudents().map(classRecStudentKey))
+    : new Set();
+  renderClassRecordEntryModal();
+}
+
+function setClassRecEntryScore(input) {
+  classRecEntryScores[input.dataset.studentKey] = input.value;
+  const ready = Object.values(classRecEntryScores).filter(v => String(v).trim() !== '').length;
+  const button = document.getElementById('crSaveBulkButton');
+  if (button) button.textContent = `Save ${ready} ${ready === 1 ? 'Entry' : 'Entries'}`;
+}
+
+function classRecEntryCommonHtml(sections, quizzes) {
+  const quizOptions = quizzes.length
+    ? quizzes.map(q => `<option value="${escHtml(q.id)}" ${String(q.id) === String(classRecEntryQuiz) ? 'selected' : ''}>${escHtml(q.title || 'Assessment')}</option>`).join('')
+    : '<option value="">No assessments available</option>';
+  const selectedQuiz = quizzes.find(q => String(q.id) === String(classRecEntryQuiz));
+  if (selectedQuiz && !classRecEntrySubject) classRecEntrySubject = selectedQuiz.subject || selectedQuiz.subject_name || '';
+  return `<div class="cr-entry-top-grid">
+    <label class="cr-entry-field"><span>Section</span>
+      <select onchange="setClassRecEntrySection(this.value)">
+        <option value="">Select your assigned section</option>
+        ${sections.map(section => `<option value="${escHtml(section)}" ${section === classRecEntrySection ? 'selected' : ''}>${escHtml(section)}</option>`).join('')}
+      </select>
+    </label>
+    <label class="cr-entry-field"><span>Quiz / Assessment</span>
+      <select onchange="setClassRecEntryQuiz(this.value)" ${quizzes.length ? '' : 'disabled'}>
+        <option value="">Select an assessment</option>${quizOptions}
+      </select>
+    </label>
+    <label class="cr-entry-field cr-entry-subject"><span>Subject</span>
+      <input type="text" value="${escHtml(classRecEntrySubject)}" placeholder="Enter subject" oninput="classRecEntrySubject=this.value">
+    </label>
+  </div>`;
+}
+
+function renderClassRecStudentChecklist(students) {
+  if (!classRecEntrySection) return `<div class="cr-entry-empty">Select an assigned section to view its students.</div>`;
+  if (!students.length) return `<div class="cr-entry-empty">No active students are assigned to ${escHtml(classRecEntrySection)}.</div>`;
+  const allSelected = students.every(s => classRecEntryStudents.has(classRecStudentKey(s)));
+  return `<div class="cr-checklist-head"><div><strong>Select Students</strong><span>${classRecEntryStudents.size} of ${students.length} selected</span></div>
+    <label class="cr-select-all"><input type="checkbox" ${allSelected ? 'checked' : ''} onchange="selectAllClassRecEntryStudents(this.checked)">Select whole section</label></div>
+    <div class="cr-student-checklist">${students.map(student => {
+      const key = classRecStudentKey(student);
+      return `<label class="cr-student-check"><input type="checkbox" data-student-key="${escHtml(key)}" ${classRecEntryStudents.has(key) ? 'checked' : ''} onchange="toggleClassRecEntryStudent(this)">
+        <span class="cr-student-check-name">${escHtml(student.name || student.full_name || 'Student')}<small>${escHtml(student.section || '')}${student.strand ? ` · ${escHtml(student.strand)}` : ''}</small></span>
+        <span class="cr-student-id">${escHtml(classRecStudentId(student))}</span></label>`;
+    }).join('')}</div>`;
+}
+
+function renderClassRecordEntryModal() {
+  const content = document.getElementById('classRecEntryContent');
+  const actions = document.getElementById('classRecEntryActions');
+  if (!content || !actions) return;
+  const sections = getClassRecEntrySections();
+  const quizzes = getClassRecordQuizzes();
+  const students = getClassRecEntryStudents();
+  if (!classRecEntryQuiz && quizzes.length) classRecEntryQuiz = String(quizzes[0].id);
+  const common = classRecEntryCommonHtml(sections, quizzes);
+
+  if (classRecEntryMode === 'excel') {
+    content.innerHTML = `${common}
+      <div class="cr-excel-actions"><button type="button" class="cr-template-btn" onclick="downloadClassRecExcelTemplate()" ${classRecEntrySection ? '' : 'disabled'}>⇩ Download Excel Template</button></div>
+      <label class="cr-excel-drop" for="crExcelFileInput" ondragover="event.preventDefault();this.classList.add('dragover')" ondragleave="this.classList.remove('dragover')" ondrop="event.preventDefault();this.classList.remove('dragover');handleClassRecExcelFile(event.dataTransfer.files[0])"><span class="cr-excel-file-icon">▧</span><span><strong>Drop an Excel file here or <u>browse</u></strong><small>.xlsx, .xls, or .csv</small></span>
+        <input type="file" id="crExcelFileInput" accept=".xlsx,.xls,.csv" onchange="handleClassRecExcelFile(this.files[0])"></label>
+      ${classRecExcelFileName ? `<div class="cr-excel-file-chip"><span>▣</span>${escHtml(classRecExcelFileName)}<button type="button" onclick="clearClassRecExcelFile()" aria-label="Remove file">×</button></div>` : ''}
+      ${classRecExcelRows.length ? renderClassRecExcelPreview(students) : (classRecEntrySection ? `<div class="cr-entry-empty">Select your Excel file to preview and validate the scores.</div>` : '')}`;
+    const validSelected = classRecExcelRows.filter(r => r.valid && r.selected).length;
+    actions.innerHTML = `<button type="button" class="foot-btn-secondary" onclick="closeAddClassRecordModal()">Cancel</button><button type="button" class="gen-btn" onclick="saveClassRecExcelScores()" ${validSelected ? '' : 'disabled'}>Save ${validSelected ? `${validSelected} Imported Scores` : 'Imported Scores'}</button>`;
+    return;
+  }
+
+  const selectedStudents = students.filter(s => classRecEntryStudents.has(classRecStudentKey(s)));
+  content.innerHTML = `${common}${renderClassRecStudentChecklist(students)}
+    ${classRecEntrySection ? `<div class="cr-score-table-wrap"><table class="cr-score-table"><thead><tr><th>Student ID</th><th>Student</th><th>Score (%)</th></tr></thead><tbody>
+      ${selectedStudents.length ? selectedStudents.map(student => {
+        const key = classRecStudentKey(student);
+        return `<tr><td>${escHtml(classRecStudentId(student))}</td><td>${escHtml(student.name || student.full_name || '')}</td><td><input type="number" min="0" max="100" step="any" placeholder="Score" data-student-key="${escHtml(key)}" value="${escHtml(classRecEntryScores[key] || '')}" oninput="setClassRecEntryScore(this)"></td></tr>`;
+      }).join('') : `<tr><td colspan="3" class="cr-table-empty">Select students above to enter scores.</td></tr>`}
+      </tbody></table></div><p class="cr-entry-help">Blank scores are skipped, not recorded as zero.</p>` : ''}`;
+  const ready = Object.values(classRecEntryScores).filter(v => String(v).trim() !== '').length;
+  actions.innerHTML = `<button type="button" class="foot-btn-secondary" onclick="closeAddClassRecordModal()">Cancel</button><button id="crSaveBulkButton" type="button" class="gen-btn" onclick="saveClassRecBulkScores()" ${ready ? '' : 'disabled'}>Save ${ready} ${ready === 1 ? 'Entry' : 'Entries'}</button>`;
+}
+
+function saveClassRecScores(records) {
+  if (!classRecEntrySection) { showToast('Please select an assigned section', 'error'); return false; }
+  if (!classRecEntryQuiz) { showToast('Please select a quiz or assessment', 'error'); return false; }
+  if (!records.length) { showToast('Enter at least one score to save', 'error'); return false; }
+  const custom = getCustomClassRecEntries();
+  records.forEach(({ student, score }) => {
+    const key = classRecStudentKey(student);
+    if (!custom[key]) custom[key] = {};
+    custom[key][classRecEntryQuiz] = score;
+    custom[key].subject = classRecEntrySubject || 'General';
+  });
+  localStorage.setItem('scholaria_classrec_custom_v1', JSON.stringify(custom));
+  showToast(`${records.length} class record ${records.length === 1 ? 'entry' : 'entries'} saved`, 'success');
+  closeAddClassRecordModal();
+  if (typeof renderPage === 'function') renderPage('classrec');
+  return true;
+}
+
+function saveClassRecBulkScores() {
+  const students = getClassRecEntryStudents();
+  const selected = students.filter(s => classRecEntryStudents.has(classRecStudentKey(s)));
+  const records = [];
+  for (const student of selected) {
+    const raw = String(classRecEntryScores[classRecStudentKey(student)] ?? '').trim();
+    if (!raw) continue;
+    const score = Number(raw);
+    if (!Number.isFinite(score) || score < 0 || score > 100) {
+      showToast(`Score for ${student.name || student.full_name} must be from 0 to 100`, 'error');
+      return;
+    }
+    records.push({ student, score });
+  }
+  saveClassRecScores(records);
+}
+
+function normalizeClassRecHeader(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+async function handleClassRecExcelFile(file) {
+  if (!file || !classRecEntrySection) { showToast('Select an assigned section before importing a file', 'error'); return; }
+  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) { showToast('Choose an Excel (.xlsx/.xls) or CSV file', 'error'); return; }
+  if (typeof XLSX === 'undefined') { showToast('Excel support did not load. Refresh and try again.', 'error'); return; }
+  try {
+    const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
+    if (!rows.length) throw new Error('The selected file is empty.');
+    const headers = rows[0].map(normalizeClassRecHeader);
+    const findColumn = names => headers.findIndex(h => names.includes(h));
+    const idIndex = findColumn(['student id', 'school id', 'student number', 'student no', 'id']);
+    const nameIndex = findColumn(['student name', 'name', 'student']);
+    const scoreIndex = findColumn(['score', 'grade', 'percentage', 'marks', 'mark']);
+    if (scoreIndex < 0 || (idIndex < 0 && nameIndex < 0)) {
+      throw new Error('Use columns named Student ID and Score (%). A Student Name column is optional.');
+    }
+    const roster = getClassRecEntryStudents();
+    const idMap = new Map();
+    roster.forEach(student => {
+      [student.school_id, student.student_id, student.id, student.dbId].filter(Boolean).forEach(id => idMap.set(String(id).trim().toLowerCase(), student));
+    });
+    const nameMap = new Map(roster.map(student => [String(student.name || student.full_name || '').trim().toLowerCase(), student]));
+    const seen = new Set();
+    classRecExcelRows = rows.slice(1).map((row, offset) => {
+      const id = idIndex >= 0 ? String(row[idIndex] || '').trim() : '';
+      const name = nameIndex >= 0 ? String(row[nameIndex] || '').trim() : '';
+      const scoreText = String(row[scoreIndex] ?? '').trim();
+      if (!id && !name && !scoreText) return null;
+      const student = (id && idMap.get(id.toLowerCase())) || (!id && name && nameMap.get(name.toLowerCase())) || null;
+      let error = '';
+      if (!id && !name) error = 'Student ID is required';
+      else if (!student) error = id ? 'Student ID is not in the selected section' : 'Student name is not in the selected section';
+      else if (seen.has(classRecStudentKey(student))) error = 'Duplicate student row';
+      else if (!scoreText) error = 'Score is blank';
+      else if (!Number.isFinite(Number(scoreText)) || Number(scoreText) < 0 || Number(scoreText) > 100) error = 'Score must be between 0 and 100';
+      if (student && !error) seen.add(classRecStudentKey(student));
+      return { sourceRow: offset + 2, id, name, score: scoreText, student, valid: !error, selected: !error, error };
+    }).filter(Boolean);
+    if (!classRecExcelRows.length) throw new Error('No student score rows were found in the file.');
+    classRecExcelFileName = file.name;
+    renderClassRecordEntryModal();
+  } catch (error) {
+    classRecExcelRows = [];
+    classRecExcelFileName = '';
+    renderClassRecordEntryModal();
+    showToast(error.message || 'Unable to read the selected Excel file', 'error');
+  }
+}
+
+function renderClassRecExcelPreview() {
+  const rows = classRecExcelRows;
+  const selectedCount = rows.filter(r => r.valid && r.selected).length;
+  const invalidCount = rows.filter(r => !r.valid).length;
+  return `<div class="cr-excel-preview"><div class="cr-excel-preview-title"><strong>Review Imported Scores</strong><span>${selectedCount} ready${invalidCount ? ` · ${invalidCount} need attention` : ''}</span></div>
+    <div class="cr-score-table-wrap"><table class="cr-score-table cr-excel-table"><thead><tr><th></th><th>Student ID</th><th>Student</th><th>Score (%)</th><th>Status</th></tr></thead><tbody>
+      ${rows.map((row, index) => `<tr class="${row.valid ? '' : 'invalid'}"><td>${row.valid ? `<input type="checkbox" data-row-index="${index}" ${row.selected ? 'checked' : ''} onchange="toggleClassRecExcelRow(this)">` : ''}</td><td>${escHtml(row.id)}</td><td>${escHtml(row.student?.name || row.student?.full_name || row.name || '—')}</td><td>${escHtml(row.score)}</td><td><span class="cr-row-status ${row.valid ? 'ready' : 'error'}">${row.valid ? '✓ Ready' : `× Row ${row.sourceRow}: ${escHtml(row.error)}`}</span></td></tr>`).join('')}
+    </tbody></table></div><p class="cr-entry-help">Scores are matched to students in ${escHtml(classRecEntrySection)} by student ID.</p></div>`;
+}
+
+function toggleClassRecExcelRow(input) {
+  const index = Number(input.dataset.rowIndex);
+  if (classRecExcelRows[index]) classRecExcelRows[index].selected = input.checked;
+  const actions = document.getElementById('classRecEntryActions');
+  if (actions) {
+    const count = classRecExcelRows.filter(r => r.valid && r.selected).length;
+    actions.innerHTML = `<button type="button" class="foot-btn-secondary" onclick="closeAddClassRecordModal()">Cancel</button><button type="button" class="gen-btn" onclick="saveClassRecExcelScores()" ${count ? '' : 'disabled'}>Save ${count ? `${count} Imported Scores` : 'Imported Scores'}</button>`;
+  }
+}
+
+function clearClassRecExcelFile() {
+  classRecExcelFileName = '';
+  classRecExcelRows = [];
+  renderClassRecordEntryModal();
+}
+
+function saveClassRecExcelScores() {
+  const records = classRecExcelRows.filter(r => r.valid && r.selected).map(r => ({ student: r.student, score: Number(r.score) }));
+  saveClassRecScores(records);
+}
+
+function downloadClassRecExcelTemplate() {
+  if (!classRecEntrySection) { showToast('Select an assigned section first', 'error'); return; }
+  const roster = getClassRecEntryStudents();
+  const data = [['Student ID', 'Student Name', 'Score (%)'], ...roster.map(s => [classRecStudentId(s), s.name || s.full_name || '', ''])];
+  const fileBase = `Class_Record_${classRecEntrySection.replace(/[^a-z0-9]+/gi, '-')}`;
+  if (typeof XLSX !== 'undefined') {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), 'Scores');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Assessment', getClassRecordQuizzes().find(q => String(q.id) === String(classRecEntryQuiz))?.title || ''], ['Section', classRecEntrySection], ['Instructions', 'Enter scores from 0 to 100 in the Score (%) column. Do not change Student IDs.']]), 'Instructions');
+    XLSX.writeFile(wb, `${fileBase}.xlsx`);
+  } else {
+    const csv = data.map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `${fileBase}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+}
+
 function saveCustomClassRecEntry(studentKey, data) {
   const custom = getCustomClassRecEntries();
   custom[studentKey] = Object.assign({}, custom[studentKey] || {}, data);
@@ -739,50 +1069,6 @@ function getClassRecordQuizzes() {
     { id: 'quiz_1', title: 'Quiz 1' },
     { id: 'quiz_2', title: 'Quiz 2' }
   ];
-}
-
-function openAddClassRecordModal() {
-  const modal = document.getElementById('classRecModal');
-  if (!modal) return;
-  const select = document.getElementById('crStudentSelect');
-  if (select) {
-    const students = registeredUsers.filter(u => u.role === 'student' && u.isActive !== false
-      && (typeof ROLE === 'undefined' || ROLE !== 'teacher' || teacherCoversStudent(u, CURRENT_PROFILE)));
-    select.innerHTML = students.length
-      ? students.map(u => `<option value="${u.dbId || u.id || u.name}">${escHtml(u.name)} (${escHtml(u.strand || 'General')} · ${escHtml(u.section || 'Unassigned')})</option>`).join('')
-      : '<option value="">No students in your handled strand/section</option>';
-  }
-  const quizSelect = document.getElementById('crQuizSelect');
-  if (quizSelect) {
-    const quizzes = getClassRecordQuizzes();
-    quizSelect.innerHTML = quizzes.map(q => `<option value="${q.id}">${escHtml(q.title)}</option>`).join('');
-  }
-  modal.classList.add('active');
-}
-
-function closeAddClassRecordModal() {
-  const modal = document.getElementById('classRecModal');
-  if (modal) modal.classList.remove('active');
-}
-
-function submitAddClassRecord() {
-  const studentKey = document.getElementById('crStudentSelect')?.value;
-  const quizId = document.getElementById('crQuizSelect')?.value || 'quiz_1';
-  const rawScore = Number(document.getElementById('crScoreInput')?.value);
-  const score = Math.min(100, Math.max(0, Number.isFinite(rawScore) ? rawScore : 85));
-  const subj = document.getElementById('crSubjInput')?.value || 'Web Systems';
-
-  if (!studentKey) { showToast('Please select a student', 'error'); return; }
-
-  const custom = getCustomClassRecEntries();
-  if (!custom[studentKey]) custom[studentKey] = {};
-  custom[studentKey][quizId] = score;
-  custom[studentKey].subject = subj;
-
-  localStorage.setItem('scholaria_classrec_custom_v1', JSON.stringify(custom));
-  showToast('Quiz grade updated in Class Record', 'success');
-  closeAddClassRecordModal();
-  if (typeof renderPage === 'function') renderPage('classrec');
 }
 
 function buildRealClassRecordEntries() {
@@ -4242,7 +4528,7 @@ function teacherPage(page) {
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
               Print Grade Summary
             </button>
-            <button class="add-btn" onclick="openAddClassRecordModal()">${typeof iconPlus === 'function' ? iconPlus() : ''} Add / Edit Entry</button>
+            ${classRecAddMenuHtml()}
           </div>
         </div>
 
@@ -4352,7 +4638,7 @@ function teacherPage(page) {
             }).join('')}
           </select>
 
-          <button class="add-btn" onclick="openAddClassRecordModal()">${typeof iconPlus === 'function' ? iconPlus() : ''} Add / Edit Entry</button>
+          ${classRecAddMenuHtml()}
         </div>
       </div>
 

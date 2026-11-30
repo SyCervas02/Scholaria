@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="css/modules/courses.css"/>
   <link rel="stylesheet" href="css/modules/announcements.css?v=20099"/>
   <link rel="stylesheet" href="css/modules/interactive-quiz.css?v=20010"/>
+  <link rel="stylesheet" href="css/modules/class-record-entry.css?v=1"/>
 
   <!-- CDN Dependencies -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -628,47 +629,20 @@
     </div>
   </div>
 
-  <!-- ADD / EDIT CLASS RECORD ENTRY MODAL -->
-  <div class="modal-overlay" id="classRecModal">
-    <div class="modal-card" style="max-width:500px;border-radius:18px;">
-      <div class="modal-head" style="border-bottom:1px solid #f1f5f9;padding:16px 24px;">
+  <!-- BULK CLASS RECORD ENTRY MODAL -->
+  <div class="modal-overlay" id="classRecModal" onclick="if(event.target===this)closeAddClassRecordModal()">
+    <div class="modal-card cr-entry-modal">
+      <div class="modal-head cr-entry-head">
         <div>
-          <h3 style="font-family:'Syne',sans-serif;font-size:18px;font-weight:800;color:#0f172a;">Add / Edit Class Record Entry</h3>
-          <span style="font-size:12px;color:var(--text-muted);">Enter or adjust student assessment scores and subject grades</span>
+          <h3 id="crEntryTitle">Enter Multiple Scores</h3>
+          <span id="crEntrySubtitle">Add scores for several students in one assessment.</span>
         </div>
-        <button class="modal-x" onclick="closeAddClassRecordModal()">
+        <button class="modal-x" onclick="closeAddClassRecordModal()" aria-label="Close">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-
-      <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;padding:20px 24px;">
-        <div class="anc-form-field">
-          <label>Select Student</label>
-          <select class="anc-form-select" id="crStudentSelect"></select>
-        </div>
-
-        <div class="anc-form-field">
-          <label>Select Quiz / Assessment</label>
-          <select class="anc-form-select" id="crQuizSelect"></select>
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-          <div class="anc-form-field">
-            <label>Subject</label>
-            <input type="text" class="anc-form-input" id="crSubjInput" value="Web Systems"/>
-          </div>
-          <div class="anc-form-field">
-            <label>Grade / Score (%)</label>
-            <input type="number" class="anc-form-input" id="crScoreInput" min="0" max="100" value="85" placeholder="e.g. 90"
-              oninput="if(this.value!==''){const n=Number(this.value);if(n>100)this.value=100;else if(n<0)this.value=0;}" />
-          </div>
-        </div>
-      </div>
-
-      <div class="modal-foot" style="padding:14px 24px;display:flex;justify-content:space-between;">
-        <button class="foot-btn-secondary" onclick="closeAddClassRecordModal()">Cancel</button>
-        <button class="gen-btn" onclick="submitAddClassRecord()" style="background:var(--blue);">Save Record Entry</button>
-      </div>
+      <div class="modal-body cr-entry-body" id="classRecEntryContent"></div>
+      <div class="modal-foot cr-entry-foot" id="classRecEntryActions"></div>
     </div>
   </div>
 
