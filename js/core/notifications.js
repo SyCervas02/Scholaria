@@ -279,7 +279,12 @@ async function openNotificationDetailModal(id) {
     announcement: { label: '📢 School Announcement', bg: '#f3e8ff', color: '#7e22ce', page: 'announcements', btnLabel: 'Go to Announcements' },
     info: { label: 'ℹ️ System Notice', bg: '#f1f5f9', color: '#475569' }
   };
-  const cfg = typeConfig[item.type] || typeConfig.info;
+  const cfg = { ...(typeConfig[item.type] || typeConfig.info) };
+  // Admins have no Quiz Manager page; quiz notices open the approval queue.
+  if (typeof ROLE !== 'undefined' && ROLE === 'admin' && cfg.page === 'quiz') {
+    cfg.page = 'approval';
+    cfg.btnLabel = 'Open Approvals';
+  }
 
   if (typeEl) {
     typeEl.textContent = cfg.label;

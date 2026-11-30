@@ -67,8 +67,10 @@ function adminPageAllowed(page) {
   if (typeof ROLE === 'undefined' || ROLE !== 'admin') return true;
   if (page === 'viewprofile') return true;
   const pos = adminPosition();
+  // Quiz Manager / Item Analysis are teacher-only pages; admins review quizzes
+  // through the Content Approval queue instead.
+  if (page === 'quiz' || page === 'quizzes' || page === 'analysis') return false;
   if (!pos) return true;
-  if (page === 'quiz') return pos !== 'IT Head';
   return visibleSidebarItems('admin').some(i => i.page === page);
 }
 window.adminPageAllowed = adminPageAllowed;
@@ -5817,10 +5819,6 @@ function adminPage(page) {
     case 'profile': return buildProfilePage('admin');
 
     case 'classrec': return renderAdminClassRecordCensus();
-
-    case 'quiz': return teacherPage('quiz');
-    case 'quizzes': return teacherPage('quiz');
-    case 'analysis': return teacherPage('analysis');
 
     default: return '<p>Page not found.</p>';
   }
