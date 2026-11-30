@@ -1659,6 +1659,10 @@ button svg {
   gap: 8px !important;
 }
 
+/* Admin-only review actions must stay hidden for students/teachers even though
+   the generic .modal-foot button rule below forces inline-flex with !important. */
+#docPreviewFoot .review-action.review-hidden { display: none !important; }
+
 .modal-foot button,
 .foot-btn-secondary,
 .gen-btn {

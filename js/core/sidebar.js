@@ -545,7 +545,16 @@ function selectAllClassRecEntryStudents(checked) {
 }
 
 function setClassRecEntryScore(input) {
-  classRecEntryScores[input.dataset.studentKey] = input.value;
+  const key = input.dataset.studentKey;
+  let value = input.value;
+  if (String(value).trim() !== '') {
+    const num = Number(value);
+    if (Number.isFinite(num) && (num < 0 || num > 100)) {
+      value = String(Math.min(100, Math.max(0, num)));
+      input.value = value;
+    }
+  }
+  classRecEntryScores[key] = value;
   const ready = Object.values(classRecEntryScores).filter(v => String(v).trim() !== '').length;
   const button = document.getElementById('crSaveBulkButton');
   if (button) button.textContent = `Save ${ready} ${ready === 1 ? 'Entry' : 'Entries'}`;
@@ -631,7 +640,8 @@ function saveClassRecScores(records) {
   records.forEach(({ student, score }) => {
     const key = classRecStudentKey(student);
     if (!custom[key]) custom[key] = {};
-    custom[key][classRecEntryQuiz] = score;
+    const safeScore = Math.min(100, Math.max(0, Number(score)));
+    custom[key][classRecEntryQuiz] = safeScore;
     custom[key].subject = classRecEntrySubject || 'General';
   });
   localStorage.setItem('scholaria_classrec_custom_v1', JSON.stringify(custom));
@@ -6496,6 +6506,7 @@ let materialsPollTimer = null;
 // Dashboard "Pending Approval Queue" shortcut: open the approval page and
 // immediately surface that item's review modal.
 function openDashboardApprovalReview(kind, id) {
+  if (typeof ROLE !== 'undefined' && ROLE !== 'admin') return;
   if (!kind || kind === 'none' || !id || id === 'none') return;
   if (typeof approvalView !== 'undefined' && approvalView) approvalView.tab = 'pending';
   renderPage('approval');
@@ -6522,7 +6533,7 @@ window.openDashboardApprovalReview = openDashboardApprovalReview;
 
 function openDashboardMaterialRow(id, isPending) {
   if (!id) return;
-  if (isPending) {
+  if (isPending && typeof ROLE !== 'undefined' && ROLE === 'admin') {
     openDashboardApprovalReview('material', id);
     return;
   }

@@ -4143,17 +4143,21 @@ function previewSubjectPdf(courseId, docId) {
 let _docPreviewReview = null;
 
 function setDocPreviewReviewMode(entry) {
-  _docPreviewReview = entry || null;
+  const canReview = typeof ROLE !== 'undefined' && ROLE === 'admin';
+  _docPreviewReview = (canReview && entry) ? entry : null;
   const rejectBtn = document.getElementById('docPreviewRejectBtn');
   const acceptBtn = document.getElementById('docPreviewAcceptBtn');
-  const review = !!entry;
-  if (rejectBtn) rejectBtn.style.display = review ? '' : 'none';
-  if (acceptBtn) acceptBtn.style.display = review ? '' : 'none';
+  const review = !!_docPreviewReview;
+  [rejectBtn, acceptBtn].forEach(btn => {
+    if (!btn) return;
+    btn.classList.toggle('review-hidden', !review);
+    btn.style.display = review ? '' : 'none';
+  });
 }
 
 function acceptDocPreviewReview() {
   const review = _docPreviewReview;
-  if (!review) return;
+  if (!review || (typeof ROLE !== 'undefined' && ROLE !== 'admin')) return;
   closeDocPreviewModal();
   if (review.kind === 'quiz') {
     approveQuiz(review.id);
@@ -4165,7 +4169,7 @@ window.acceptDocPreviewReview = acceptDocPreviewReview;
 
 function rejectDocPreviewReview() {
   const review = _docPreviewReview;
-  if (!review) return;
+  if (!review || (typeof ROLE !== 'undefined' && ROLE !== 'admin')) return;
   closeDocPreviewModal();
   showDenyReasonPanel(review.kind, review.id);
 }
@@ -5203,6 +5207,7 @@ function quizReviewQuestionHTML(q, index) {
 }
 
 async function reviewApprovalEntry(kind, id) {
+  if (typeof ROLE === 'undefined' || ROLE !== 'admin') return;
   if (kind === 'material') {
     const material = materialsData.find(m => String(m.id) === id);
     if (!material) {
@@ -5632,6 +5637,7 @@ function getAllSubjects() {
 }
 
 function muUpdateStrand(value) {
+  if (materialUploadState.course_id) return;
   materialUploadState.strand = value;
   if (ROLE === 'teacher') {
     const valUp = (value || '').toUpperCase();
@@ -5661,6 +5667,7 @@ function muUpdateStrand(value) {
 }
 
 function muUpdateGradeLevel(value) {
+  if (materialUploadState.course_id) return;
   materialUploadState.grade_level = value;
   const available = getFilteredSubjects(materialUploadState.strand, materialUploadState.grade_level);
   if (materialUploadState.subject && available.length > 0 && !available.includes(materialUploadState.subject)) {
@@ -5670,6 +5677,7 @@ function muUpdateGradeLevel(value) {
 }
 
 function muUpdateSubject(value) {
+  if (materialUploadState.course_id) return;
   materialUploadState.subject = value;
   materialUploadState.lesson_id = null;
   if (value && (!materialUploadState.strand || !materialUploadState.grade_level)) {
@@ -5776,6 +5784,9 @@ function renderMaterialModal() {
   const availableSections = sortFn(rawSections);
 
   const isGradeLocked  = ROLE === 'teacher' && teacherGrades.length === 1;
+  // Uploads started from a specific subject page are bound to that course:
+  // strand, grade level, and subject come from the course and cannot be changed.
+  const isCourseLocked = !!s.course_id;
 
   body.innerHTML = `
     ${s.course_title ? `
@@ -5786,9 +5797,11 @@ function renderMaterialModal() {
     ` : ''}
 
     <div class="gen-row">
-      <div class="gen-field"><label>Strand ${ROLE === 'teacher' ? '<span style="font-size:11px;color:#0284c7;font-weight:600;">(Handled Strands)</span>' : ''}</label>
-        <select onchange="muUpdateStrand(this.value)">
-          ${ROLE === 'teacher' ? `
+      <div class="gen-field"><label>Strand ${isCourseLocked ? '<span style="font-size:11px;color:#0284c7;font-weight:600;">(Locked to subject)</span>' : ROLE === 'teacher' ? '<span style="font-size:11px;color:#0284c7;font-weight:600;">(Handled Strands)</span>' : ''}</label>
+        <select ${isCourseLocked ? 'disabled style="opacity:0.85;cursor:not-allowed;background:#f8fafc;font-weight:600;"' : 'onchange="muUpdateStrand(this.value)"'}>
+          ${isCourseLocked ? `
+            <option value="${escHtml(s.strand)}" selected>${escHtml(s.strand || 'Course strand')} (Locked to subject)</option>
+          ` : ROLE === 'teacher' ? `
             ${teacherStrands.length > 1 ? `
               <option value="${teacherStrands.join(', ')}" ${(s.strand === teacherStrands.join(', ') || s.strand === `Both ${teacherStrands.join(' & ')}` || (s.strand && teacherStrands.every(st => s.strand.toUpperCase().includes(st)))) ? 'selected' : ''}>All Handled (${teacherStrands.join(' & ')})</option>
               ${teacherStrands.map(st => `<option value="${st}" ${s.strand === st ? 'selected' : ''}>${st}</option>`).join('')}
@@ -5804,10 +5817,10 @@ function renderMaterialModal() {
           `}
         </select>
       </div>
-      <div class="gen-field"><label>Grade Level ${isGradeLocked ? '<span style="font-size:11px;color:#0284c7;font-weight:600;">(Handled Grade)</span>' : ''}</label>
-        ${isGradeLocked ? `
+      <div class="gen-field"><label>Grade Level ${isCourseLocked ? '<span style="font-size:11px;color:#0284c7;font-weight:600;">(Locked to subject)</span>' : isGradeLocked ? '<span style="font-size:11px;color:#0284c7;font-weight:600;">(Handled Grade)</span>' : ''}</label>
+        ${(isGradeLocked || isCourseLocked) ? `
           <select disabled style="opacity:0.85;cursor:not-allowed;background:#f8fafc;font-weight:600;">
-            <option value="${teacherGrades[0]}" selected>${teacherGrades[0]} (Locked to handled grade)</option>
+            <option value="${escHtml(teacherGrades[0] || s.grade_level || '')}" selected>${escHtml(teacherGrades[0] || s.grade_level || '')} (Locked)</option>
           </select>
         ` : `
           <select onchange="muUpdateGradeLevel(this.value)">
@@ -5828,12 +5841,17 @@ function renderMaterialModal() {
     </div>
     <div class="gen-row">
       <div class="gen-field"><label>Title / Description</label><input type="text" placeholder="e.g. Q1 Lesson 3 – Lecture Notes & Handouts" value="${escHtml(s.title)}" oninput="muUpdateField('title', this.value)"></div>
-      <div class="gen-field"><label>Subject</label>
+      <div class="gen-field"><label>Subject ${isCourseLocked ? '<span style="font-size:11px;color:#0284c7;font-weight:600;">(Locked to this subject page)</span>' : ''}</label>
+        ${isCourseLocked ? `
+          <select disabled style="opacity:0.85;cursor:not-allowed;background:#f8fafc;font-weight:600;">
+            <option value="${escHtml(s.subject)}" selected>${escHtml(s.subject)}${s.course_code ? ' (' + escHtml(s.course_code) + ')' : ''}</option>
+          </select>
+        ` : `
         <select onchange="muUpdateSubject(this.value)">
           <option value="" disabled ${!s.subject ? 'selected' : ''}>${(s.strand && s.grade_level) ? `Select subject (${s.strand} · ${s.grade_level})` : s.strand ? `Select subject (${s.strand})` : s.grade_level ? `Select subject (${s.grade_level})` : 'Select subject'}</option>
           ${subjectOptions.map(sub => `<option value="${escHtml(sub)}" ${s.subject === sub ? 'selected' : ''}>${escHtml(sub)}</option>`).join('')}
           ${(s.subject && !subjectOptions.includes(s.subject)) ? `<option value="${escHtml(s.subject)}" selected>${escHtml(s.subject)}</option>` : ''}
-        </select>
+        </select>`}
       </div>
     </div>
     ${(() => {
