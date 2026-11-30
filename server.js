@@ -552,9 +552,11 @@ async function requireUser(req, res) {
   return profile;
 }
 
-async function generateSchoolId(role) {
+async function generateSchoolId(role, adminPosition) {
   const year = new Date().getFullYear();
   const prefix = role === 'teacher' ? `HWA-T-${year}-`
+    : role === 'admin' && adminPosition === 'IT Head' ? `HWA-IT-${year}-`
+    : role === 'admin' && adminPosition === 'School Head' ? `HWA-SH-${year}-`
     : role === 'admin' ? `HWA-A-${year}-`
     : `HWA-${year}-`;
 
@@ -780,7 +782,7 @@ app.post('/api/admin/create-account', async (req, res) => {
 
   let school_id;
   try {
-    school_id = await generateSchoolId(role);
+    school_id = await generateSchoolId(role, adminPosition);
   } catch (err) {
     return res.status(500).json({ error: 'Could not generate School ID: ' + err.message });
   }

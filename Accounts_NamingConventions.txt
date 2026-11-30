@@ -1,8 +1,13 @@
 ADMIN ACCOUNT
 
 HWA-A-2026-001 - Zoey Namek Ashton - zoeyashton01
-IT Head - HWA-A-2026-003 - Zachary Kapitsrano Amano - zacharyamano01
-School Head - HWA-A-2026-004 - Zamina Yulo Baja - zaminobaja01
+HWA-A-2026-002 - Zalik Yamin Xander - zalikxander01
+IT Head - HWA-IT-2026-001 - Zachary Kapitsrano Amano - zacharyamano01
+School Head - HWA-SH-2026-001 - Zamina Yulo Baja - zaminobaja01
+
+Note: Admin position IDs are unique per office — IT Head uses HWA-IT-YYYY-NNN,
+School Head uses HWA-SH-YYYY-NNN, and plain administrators keep HWA-A-YYYY-NNN.
+They all still sign in on the same admin login page with their ID + password.
 
 
 VVV READDD!!! VVV

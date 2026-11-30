@@ -659,24 +659,11 @@ function buildInstitutionalCensusData() {
   if (!Array.isArray(archives)) archives = [];
 
   const sectionsList = typeof managedSections !== 'undefined' ? managedSections : [];
-  const activeSections = sectionsList.filter(s => !s.isArchived);
   const archivedSections = sectionsList.filter(s => s.isArchived);
   const countInSection = name => students.filter(s =>
     (s.section || '').trim().toLowerCase() === String(name || '').trim().toLowerCase()
   ).length;
 
-  const sectionRows = activeSections.map(sec => {
-    const enrolled = countInSection(sec.name);
-    return {
-      name: sec.name,
-      gradeLevel: sec.gradeLevel || 'Grade 11',
-      strand: sec.strand || 'STEM',
-      adviser: sec.adviser || 'Department Adviser',
-      enrolled,
-      capacity: 45,
-      utilPct: Math.min(100, Math.round((enrolled / 45) * 100))
-    };
-  });
   const archivedRows = archivedSections.map(sec => ({
     name: sec.name,
     gradeLevel: sec.gradeLevel || 'Grade 11',
@@ -692,7 +679,7 @@ function buildInstitutionalCensusData() {
     students: students.length,
     teachers: teachers.length,
     ratio,
-    sections: activeSections.length,
+    sections: sectionsList.filter(s => !s.isArchived).length,
     stem: strandCounts.STEM,
     humss: strandCounts.HUMSS,
     abm: strandCounts.ABM,
@@ -708,8 +695,8 @@ function buildInstitutionalCensusData() {
     passingRate, passingCount, assessedCount: validAvgs.length,
     historical: [...archives, currentEntry],
     hasArchives: archives.length > 0,
-    sectionRows, archivedRows,
-    activeSectionCount: activeSections.length,
+    archivedRows,
+    activeSectionCount: sectionsList.filter(s => !s.isArchived).length,
     archivedSectionCount: archivedSections.length
   };
 }
@@ -739,6 +726,31 @@ function openInstitutionalCensusReportModal() {
   const totalStudents = d.students.length;
   const pctOf = n => totalStudents > 0 ? Math.round((n / totalStudents) * 100) : 0;
 
+  // Roster honours the census page filters (grade level / strand) so admins
+  // can print a targeted strand-only census straight from the page controls.
+  const gradeFilter = (typeof censusGradeFilter !== 'undefined' && censusGradeFilter) || 'All';
+  const strandFilter = (typeof censusStrandFilter !== 'undefined' && censusStrandFilter) || 'All';
+  const censusStudents = (gradeFilter !== 'All' || strandFilter !== 'All') && typeof censusFilterStudents === 'function'
+    ? censusFilterStudents(d.students)
+    : d.students;
+  const strandLabel = strandFilter === 'All' ? 'All strands' : (strandFilter === 'TVL' ? 'TVL/ICT' : strandFilter);
+  const strandOrder = { STEM: 0, HUMSS: 1, ABM: 2, TVL: 3, GAS: 4 };
+  const strandOf = s => {
+    if (typeof censusStrandOf === 'function') return censusStrandOf(s);
+    const raw = String(s.strand || '').toUpperCase();
+    if (raw.includes('STEM')) return 'STEM';
+    if (raw.includes('HUMSS')) return 'HUMSS';
+    if (raw.includes('ABM')) return 'ABM';
+    if (raw.includes('TVL') || raw.includes('ICT')) return 'TVL';
+    return 'GAS';
+  };
+  const gradeOf = s => String(s.gradeLevel || s.grade_level || s.grade || '');
+  const rosterGroups = [
+    { label: 'Grade 11', match: g => g.includes('11') },
+    { label: 'Grade 12', match: g => g.includes('12') },
+    { label: 'Other / Unassigned', match: g => !g.includes('11') && !g.includes('12') }
+  ].filter(grp => gradeFilter === 'All' || grp.label === gradeFilter);
+
   const partHeading = (label, note) => `
     <div class="census-part-heading" style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:20px 0 10px;padding-bottom:6px;border-bottom:1.5px solid #cbd5e1;break-inside:avoid;">
       <span class="census-part-label" style="font-size:12px;font-weight:800;letter-spacing:.06em;color:#1e293b;text-transform:uppercase;">${label}</span>
@@ -753,14 +765,6 @@ function openInstitutionalCensusReportModal() {
       <span style="font-size:11px;font-weight:700;color:#475569;white-space:nowrap;">${pctOf(count)}%</span>
     </div>`;
 
-  const capacityPill = pct => pct >= 100
-    ? '<span class="report-status-pill fail">At Capacity</span>'
-    : pct >= 90
-      ? '<span class="report-status-pill fail">Near Capacity</span>'
-      : pct >= 75
-        ? '<span class="report-status-pill" style="background:#fef3c7;color:#b45309;">Filling Up</span>'
-        : '<span class="report-status-pill pass">Open</span>';
-
   const strandDefs = [
     { key: 'STEM', code: 'STEM', label: 'Science, Technology, Engineering & Math', color: '#0284c7' },
     { key: 'HUMSS', code: 'HUMSS', label: 'Humanities & Social Sciences', color: '#8b5cf6' },
@@ -772,7 +776,7 @@ function openInstitutionalCensusReportModal() {
   head.innerHTML = `
     <div>
       <h3 style="font-size:17px;font-weight:800;color:#0f172a;margin-bottom:2px;">Print & Export Preview — Institutional Census</h3>
-      <span style="font-size:12px;color:var(--text-muted);">Official enrollment, faculty & section capacity census · S.Y. 2026–2027</span>
+      <span style="font-size:12px;color:var(--text-muted);">Official enrollment & faculty census with learner roster by grade level · S.Y. 2026–2027</span>
     </div>
     <div style="display:flex;gap:10px;align-items:center;">
       <button class="foot-btn-secondary" style="display:inline-flex;align-items:center;gap:6px;padding:7px 14px;" onclick="exportAdminCensusCSV()">
@@ -799,7 +803,7 @@ function openInstitutionalCensusReportModal() {
         <div class="report-school-details">
           <h2>HAVEN OF WISDOM ACADEMY, INC.</h2>
           <p>Senior High School Department · Office of Academic Affairs & Records</p>
-          <span class="report-doc-badge">OFFICIAL INSTITUTIONAL ENROLLMENT & CAPACITY CENSUS</span>
+          <span class="report-doc-badge">OFFICIAL INSTITUTIONAL ENROLLMENT CENSUS</span>
         </div>
       </div>
 
@@ -951,62 +955,48 @@ function openInstitutionalCensusReportModal() {
         </div>
       </div>
 
-      <!-- PART II: SECTION CAPACITY REGISTER (flows on the same sheet; compact
-           print styling keeps a typical census to a single A4 landscape page) -->
-      ${partHeading('Part II — Section Capacity & Utilization Register', `Standard capacity: 45 seats per section`)}
-      <div class="report-table-container">
-        <table class="report-table">
-          <colgroup>
-            <col style="width:4%;"><col style="width:16%;"><col style="width:10%;"><col style="width:9%;">
-            <col style="width:17%;"><col style="width:8%;"><col style="width:8%;"><col style="width:18%;"><col style="width:10%;">
-          </colgroup>
-          <thead>
-            <tr>
-              <th style="text-align:center;">#</th>
-              <th>Section</th>
-              <th>Grade Level</th>
-              <th>Strand</th>
-              <th>Class Adviser</th>
-              <th style="text-align:center;">Enrolled</th>
-              <th style="text-align:center;">Capacity</th>
-              <th>Utilization</th>
-              <th style="text-align:center;">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${d.sectionRows.length ? d.sectionRows.map((s, i) => `
-              <tr>
-                <td style="text-align:center;color:#64748b;">${i + 1}</td>
-                <td><strong>${escHtml(s.name)}</strong></td>
-                <td>${escHtml(s.gradeLevel)}</td>
-                <td>${escHtml(s.strand)}</td>
-                <td>${escHtml(s.adviser)}</td>
-                <td style="text-align:center;"><strong>${s.enrolled}</strong></td>
-                <td style="text-align:center;">${s.capacity}</td>
-                <td>
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <div style="flex:1;height:7px;min-width:40px;background:#e2e8f0;border-radius:4px;overflow:hidden;">
-                      <div style="height:100%;width:${s.utilPct}%;background:${s.utilPct >= 90 ? '#dc2626' : s.utilPct >= 75 ? '#d97706' : '#059669'};border-radius:4px;"></div>
-                    </div>
-                    <span style="font-size:11px;font-weight:700;color:${s.utilPct >= 90 ? '#dc2626' : '#475569'};white-space:nowrap;">${s.utilPct}% (${s.enrolled}/${s.capacity})</span>
-                  </div>
-                </td>
-                <td style="text-align:center;">${capacityPill(s.utilPct)}</td>
-              </tr>
-            `).join('') : `
-              <tr><td colspan="9" style="text-align:center;padding:24px;color:#94a3b8;">No active sections configured in the census.</td></tr>
-            `}
-            ${d.sectionRows.length ? `
-              <tr style="background:#f1f5f9;">
-                <td colspan="5"><strong>TOTAL ACTIVE SECTIONS: ${d.sectionRows.length}</strong></td>
-                <td style="text-align:center;"><strong>${d.sectionRows.reduce((a, s) => a + s.enrolled, 0)}</strong></td>
-                <td style="text-align:center;"><strong>${d.sectionRows.length * 45}</strong></td>
-                <td colspan="2" style="font-size:11px;color:#475569;">Institution-wide utilization: <strong>${d.sectionRows.length ? Math.round((d.sectionRows.reduce((a, s) => a + s.enrolled, 0) / (d.sectionRows.length * 45)) * 100) : 0}%</strong></td>
-              </tr>
-            ` : ''}
-          </tbody>
-        </table>
-      </div>
+      <!-- PART II: FULL LEARNER ROSTER PER GRADE LEVEL (honours the census filter) -->
+      ${rosterGroups.map((grp, gi) => {
+        const rows = censusStudents
+          .filter(s => grp.match(gradeOf(s)))
+          .sort((a, b) => {
+            const sa = strandOrder[strandOf(a)] ?? 9;
+            const sb = strandOrder[strandOf(b)] ?? 9;
+            if (sa !== sb) return sa - sb;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+          });
+        return `
+          ${partHeading(`Part ${['II', 'III', 'IV'][gi] || 'V'} — ${grp.label} Student Census`, `${rows.length} learner${rows.length === 1 ? '' : 's'} · ${strandLabel}`)}
+          <div class="report-table-container">
+            <table class="report-table">
+              <colgroup>
+                <col style="width:6%;"><col style="width:20%;"><col style="width:36%;"><col style="width:19%;"><col style="width:19%;">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th style="text-align:center;">#</th>
+                  <th>School ID</th>
+                  <th>Learner Name</th>
+                  <th>Strand</th>
+                  <th>Section</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.length ? rows.map((s, i) => `
+                  <tr>
+                    <td style="text-align:center;color:#64748b;">${i + 1}</td>
+                    <td style="white-space:nowrap;">${escHtml(s.school_id || s.id || '—')}</td>
+                    <td><strong>${escHtml(s.name || '')}</strong></td>
+                    <td>${escHtml(strandOf(s))}</td>
+                    <td>${escHtml(s.section || 'Unassigned')}</td>
+                  </tr>
+                `).join('') : `
+                  <tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">No learners match the current census filters.</td></tr>
+                `}
+              </tbody>
+            </table>
+          </div>`;
+      }).join('')}
 
       <!-- ARCHIVED SECTIONS AUDIT TRAIL -->
       ${partHeading('Archived Sections — Audit Trail', 'Excluded from active headcounts')}

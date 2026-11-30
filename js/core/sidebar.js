@@ -4774,6 +4774,106 @@ function switchCensusTab(tab) {
 }
 window.switchCensusTab = switchCensusTab;
 
+/* ── INSTITUTIONAL CENSUS ROSTER (grouped by grade level, optional strand filter) ── */
+let censusGradeFilter = 'All';
+let censusStrandFilter = 'All';
+
+function censusStrandOf(student) {
+  const raw = String(student?.strand || '').toUpperCase();
+  if (raw.includes('STEM')) return 'STEM';
+  if (raw.includes('HUMSS')) return 'HUMSS';
+  if (raw.includes('ABM')) return 'ABM';
+  if (raw.includes('TVL') || raw.includes('ICT')) return 'TVL';
+  return 'GAS';
+}
+
+function censusGradeOf(student) {
+  return String(student?.gradeLevel || student?.grade_level || student?.grade || '');
+}
+
+function censusFilterStudents(students) {
+  return (students || []).filter(s => {
+    if (censusGradeFilter !== 'All' && !censusGradeOf(s).includes(censusGradeFilter)) return false;
+    if (censusStrandFilter !== 'All' && censusStrandOf(s) !== censusStrandFilter) return false;
+    return true;
+  });
+}
+
+function setCensusFilter(kind, value) {
+  if (kind === 'grade') censusGradeFilter = value || 'All';
+  if (kind === 'strand') censusStrandFilter = value || 'All';
+  const wrap = document.getElementById('censusRosterContent');
+  if (!wrap) return;
+  const students = (typeof registeredUsers !== 'undefined' ? registeredUsers : []).filter(u => u.role === 'student');
+  wrap.innerHTML = renderCensusRosterTables(students);
+}
+
+function printCensusRoster() {
+  if (typeof openInstitutionalCensusReportModal === 'function') openInstitutionalCensusReportModal();
+}
+
+function renderCensusRosterTables(students) {
+  const filtered = censusFilterStudents(students);
+  const strandOrder = { STEM: 0, HUMSS: 1, ABM: 2, TVL: 3, GAS: 4 };
+  const groups = [
+    { label: 'Grade 11', match: g => g.includes('11') },
+    { label: 'Grade 12', match: g => g.includes('12') },
+    { label: 'Other / Unassigned', match: g => !g.includes('11') && !g.includes('12') }
+  ].filter(grp => censusGradeFilter === 'All' || grp.label === censusGradeFilter);
+
+  const strandNote = censusStrandFilter === 'All'
+    ? ''
+    : ` · ${censusStrandFilter === 'TVL' ? 'TVL/ICT' : censusStrandFilter} strand only`;
+
+  return groups.map(grp => {
+    const rows = filtered
+      .filter(s => grp.match(censusGradeOf(s)))
+      .sort((a, b) => {
+        const sa = strandOrder[censusStrandOf(a)] ?? 9;
+        const sb = strandOrder[censusStrandOf(b)] ?? 9;
+        if (sa !== sb) return sa - sb;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      });
+
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px 0;flex-wrap:wrap;gap:8px;">
+        <h4 style="font-size:14px;font-weight:800;color:var(--text-primary);margin:0;">${grp.label} Institutional Census</h4>
+        <span style="font-size:11.5px;font-weight:700;color:#475569;background:#f1f5f9;padding:3px 10px;border-radius:20px;white-space:nowrap;">
+          ${rows.length} learner${rows.length === 1 ? '' : 's'}${strandNote}
+        </span>
+      </div>
+      <div class="score-table score-table-responsive" style="box-shadow:none;border-radius:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;width:100%;">
+        <table style="min-width:720px;width:100%;border-collapse:collapse;">
+          <thead>
+            <tr>
+              <th style="white-space:nowrap;width:48px;">#</th>
+              <th style="white-space:nowrap;">School ID</th>
+              <th>Learner Name</th>
+              <th style="white-space:nowrap;">Strand</th>
+              <th style="white-space:nowrap;">Section</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.length ? rows.map((s, i) => `
+              <tr>
+                <td style="white-space:nowrap;color:#64748b;">${i + 1}</td>
+                <td style="white-space:nowrap;">${escHtml(s.school_id || s.id || '—')}</td>
+                <td><strong>${escHtml(s.name || '')}</strong></td>
+                <td style="white-space:nowrap;"><span class="role-tag student" style="white-space:nowrap;">${escHtml(censusStrandOf(s))}</span></td>
+                <td style="white-space:nowrap;">${escHtml(s.section || 'Unassigned')}</td>
+              </tr>
+            `).join('') : `
+              <tr><td colspan="5" style="text-align:center;padding:22px;color:var(--text-muted);">No learners match the current filters.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>`;
+  }).join('');
+}
+
+window.setCensusFilter = setCensusFilter;
+window.printCensusRoster = printCensusRoster;
+
 function adminPage(page) {
   switch(page) {
     case 'dashboard': {
@@ -5741,17 +5841,7 @@ function renderAdminAcademicReportsContent() {
   <div class="section-hdr">
     <div>
       <h2>Academic Reports & Document Generation</h2>
-      <span style="font-size:12px;color:var(--text-muted);">Institutional grade sheets, official evaluation slips (Form 138-A), and spreadsheet exports</span>
-    </div>
-    <div style="display:flex;gap:10px;align-items:center;">
-      <button class="add-btn" style="background:#1e293b;color:#fff;" onclick="openSectionReportModal('${escHtml(managedSections[0]?.name || 'Section A')}')">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-        Print Master Sheet
-      </button>
-      <button class="foot-btn-secondary" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;font-size:13px;" onclick="exportSectionGradeCSV('${escHtml(managedSections[0]?.name || 'Section A')}')">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        Export CSV
-      </button>
+      <span style="font-size:12px;color:var(--text-muted);">Institutional class section grade reports, performance metrics, and spreadsheet exports</span>
     </div>
   </div>
 
@@ -5772,76 +5862,6 @@ function renderAdminAcademicReportsContent() {
     <div class="info-card">
       <div class="ic-head"><div class="ic-icon">${iconFolder()}</div><div><div class="ic-sub">Active Sections</div><div class="ic-num">${typeof managedSections !== 'undefined' ? managedSections.filter(s => !s.isArchived).length : 0}</div></div></div>
       <p>Managed senior high sections</p>
-    </div>
-  </div>
-
-  <!-- REPORT GENERATOR TOOLS -->
-  <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr));gap:18px;margin-bottom:28px;">
-    <!-- TOOL 1: SECTION MASTER GRADE SHEET -->
-    <div style="background:#ffffff;border:1.5px solid var(--blue-light);border-radius:16px;padding:22px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
-      <div>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-          <div style="width:36px;height:36px;border-radius:10px;background:#eff6ff;color:var(--blue);display:flex;align-items:center;justify-content:center;">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-          </div>
-          <div>
-            <h3 style="font-size:15.5px;font-weight:700;color:var(--text-primary);margin:0;">Section Master Grade Sheet</h3>
-            <span style="font-size:11.5px;color:var(--text-muted);">DepEd-format grade sheet with student matrix & signatures</span>
-          </div>
-        </div>
-        <p style="font-size:12.5px;color:var(--text-secondary);line-height:1.5;margin:10px 0 16px;">
-          Generate and print official section summaries including pass rates, assessment breakdown, and principal certification blocks.
-        </p>
-        <div class="gen-field" style="margin-bottom:16px;">
-          <label style="font-size:11.5px;text-transform:uppercase;font-weight:700;color:var(--text-muted);display:block;margin-bottom:6px;">Select Class Section</label>
-          <select id="adminReportSecSelect" class="user-filter-select" style="width:100%;padding:9px 12px;font-size:13px;border-radius:10px;">
-            ${(managedSections || []).map(s => `<option value="${escHtml(s.name)}">${escHtml(s.name)} (${escHtml(s.gradeLevel || 'Grade 11')} · ${escHtml(s.strand || 'STEM')})</option>`).join('')}
-          </select>
-        </div>
-      </div>
-      <div style="display:flex;gap:8px;padding-top:12px;border-top:1px solid #f1f5f9;">
-        <button class="gen-btn" style="flex:1;background:#1e293b;color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;" onclick="openSectionReportModal(document.getElementById('adminReportSecSelect').value)">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          Print Master Sheet
-        </button>
-        <button class="foot-btn-secondary" style="display:inline-flex;align-items:center;gap:6px;padding:9px 14px;" onclick="exportSectionGradeCSV(document.getElementById('adminReportSecSelect').value)">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Export CSV
-        </button>
-      </div>
-    </div>
-
-    <!-- TOOL 2: STUDENT GRADE SLIP -->
-    <div style="background:#ffffff;border:1.5px solid var(--blue-light);border-radius:16px;padding:22px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
-      <div>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-          <div style="width:36px;height:36px;border-radius:10px;background:#f0fdf4;color:#15803d;display:flex;align-items:center;justify-content:center;">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          </div>
-          <div>
-            <h3 style="font-size:15.5px;font-weight:700;color:var(--text-primary);margin:0;">Student Grade Slip (Form 138-A)</h3>
-            <span style="font-size:11.5px;color:var(--text-muted);">Individual student evaluation and parent acknowledgment card</span>
-          </div>
-        </div>
-        <p style="font-size:12.5px;color:var(--text-secondary);line-height:1.5;margin:10px 0 16px;">
-          Print official term grade slips for parent-teacher conferences, student records, and formal academic evaluation.
-        </p>
-        <div class="gen-field" style="margin-bottom:16px;">
-          <label style="font-size:11.5px;text-transform:uppercase;font-weight:700;color:var(--text-muted);display:block;margin-bottom:6px;">Select Student</label>
-          <select id="adminReportStudentSelect" class="user-filter-select" style="width:100%;padding:9px 12px;font-size:13px;border-radius:10px;">
-            ${students.map(u => {
-              const uKey = u.dbId || u.id || u.name;
-              return `<option value="${escHtml(uKey)}">${escHtml(u.name)} — ${escHtml(u.section || 'Unassigned')} (${escHtml(u.strand || 'STEM')})</option>`;
-            }).join('')}
-          </select>
-        </div>
-      </div>
-      <div style="display:flex;gap:8px;padding-top:12px;border-top:1px solid #f1f5f9;">
-        <button class="gen-btn" style="flex:1;background:var(--blue);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;" onclick="openStudentReportModal(document.getElementById('adminReportStudentSelect').value)">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          Print Student Grade Slip
-        </button>
-      </div>
     </div>
   </div>
 
@@ -5942,6 +5962,19 @@ function exportAdminCensusCSV() {
     csv += `"${sec.name}","${sec.gradeLevel || 'Grade 11'}","${sec.strand || 'STEM'}","${sec.adviser || 'Department Faculty'}",${enrolled},45,${Math.round((enrolled / 45) * 100)}%\n`;
   });
 
+  csv += '\n--- INSTITUTIONAL STUDENT CENSUS ROSTER (BY GRADE LEVEL) ---\n';
+  csv += 'Grade Level,School ID,Learner Name,Strand,Section\n';
+  censusFilterStudents(activeStudents)
+    .sort((a, b) => {
+      const ga = censusGradeOf(a), gb = censusGradeOf(b);
+      if (ga !== gb) return ga.localeCompare(gb);
+      if (censusStrandOf(a) !== censusStrandOf(b)) return censusStrandOf(a).localeCompare(censusStrandOf(b));
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    })
+    .forEach(s => {
+      csv += `"${censusGradeOf(s) || 'Unassigned'}","${s.school_id || s.id || ''}","${s.name || ''}","${censusStrandOf(s)}","${s.section || 'Unassigned'}"\n`;
+    });
+
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -6033,22 +6066,7 @@ function renderAdminClassRecordCensus() {
 
   // Section summary metrics
   const sectionsList = typeof managedSections !== 'undefined' ? managedSections : [];
-  const activeSections = sectionsList.filter(s => !s.isArchived);
   const archivedSections = sectionsList.filter(s => s.isArchived);
-  const secCensusRows = activeSections.map(sec => {
-    const enrolled = activeStudents.filter(s => (s.section || '').trim().toLowerCase() === sec.name.trim().toLowerCase()).length;
-    const capacity = 45;
-    const utilPct = Math.min(100, Math.round((enrolled / capacity) * 100));
-    return {
-      name: sec.name,
-      gradeLevel: sec.gradeLevel || 'Grade 11',
-      strand: sec.strand || 'STEM',
-      adviser: sec.adviser || 'Department Adviser',
-      enrolled,
-      capacity,
-      utilPct
-    };
-  });
   const archivedCensusRows = archivedSections.map(sec => {
     const enrolled = activeStudents.filter(s => (s.section || '').trim().toLowerCase() === sec.name.trim().toLowerCase()).length;
     return {
@@ -6078,7 +6096,7 @@ function renderAdminClassRecordCensus() {
             Overall Institutional Census
           </h2>
           <p style="font-size:13px;color:#94a3b8;margin:0;max-width:620px;line-height:1.5;">
-            Official senior high school institutional census, longitudinal student enrollment trends across all academic years, active faculty counts, and section allocations.
+            Official senior high school institutional census: every enrolled learner listed by grade level, longitudinal enrollment trends across academic years, and active faculty counts.
           </p>
         </div>
 
@@ -6346,78 +6364,55 @@ function renderAdminClassRecordCensus() {
         </div>
       </div>
 
-      <!-- CLASS SECTION CENSUS & CAPACITY UTILIZATION TABLE -->
+      <!-- INSTITUTIONAL STUDENT CENSUS ROSTER (PER GRADE LEVEL) -->
       <div style="background:#ffffff;border:1.5px solid var(--blue-light);border-radius:18px;padding:24px;box-shadow:var(--shadow);">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:12px;">
           <div>
             <h3 style="font-size:16.5px;font-weight:800;color:var(--text-primary);margin:0 0 2px 0;">
-              Class Section Enrollment & Capacity Census
+              Institutional Student Census Roster
             </h3>
             <span style="font-size:12px;color:var(--text-muted);">
-              Official distribution of learners per section against DepEd maximum capacity of 45 students
+              Every enrolled learner listed by grade level — optionally filter by grade or strand for targeted printing
             </span>
           </div>
-          <div style="display:inline-flex;background:#f1f5f9;padding:4px;border-radius:12px;gap:6px;border:1px solid #e2e8f0;">
-            <button type="button" class="anc-archive-tab active" id="censusActiveTab" style="padding:7px 16px;font-size:13px;font-weight:700;border-radius:8px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;" onclick="switchCensusTab('active')">
-              🏫 Active (${secCensusRows.length})
-            </button>
-            <button type="button" class="anc-archive-tab" id="censusArchivedTab" style="padding:7px 16px;font-size:13px;font-weight:700;border-radius:8px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;" onclick="switchCensusTab('archived')">
-              📦 Archived (${archivedCensusRows.length})
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <select id="censusGradeFilter" class="user-filter-select" style="padding:8px 12px;font-size:12.5px;border-radius:9px;" onchange="setCensusFilter('grade', this.value)" aria-label="Filter census by grade level">
+              <option value="All" ${censusGradeFilter === 'All' ? 'selected' : ''}>All Grade Levels</option>
+              <option value="Grade 11" ${censusGradeFilter === 'Grade 11' ? 'selected' : ''}>Grade 11</option>
+              <option value="Grade 12" ${censusGradeFilter === 'Grade 12' ? 'selected' : ''}>Grade 12</option>
+            </select>
+            <select id="censusStrandFilter" class="user-filter-select" style="padding:8px 12px;font-size:12.5px;border-radius:9px;" onchange="setCensusFilter('strand', this.value)" aria-label="Filter census by strand">
+              <option value="All" ${censusStrandFilter === 'All' ? 'selected' : ''}>All Strands</option>
+              <option value="STEM" ${censusStrandFilter === 'STEM' ? 'selected' : ''}>STEM</option>
+              <option value="HUMSS" ${censusStrandFilter === 'HUMSS' ? 'selected' : ''}>HUMSS</option>
+              <option value="ABM" ${censusStrandFilter === 'ABM' ? 'selected' : ''}>ABM</option>
+              <option value="TVL" ${censusStrandFilter === 'TVL' ? 'selected' : ''}>TVL / ICT</option>
+            </select>
+            <button type="button" class="table-act-btn take" style="display:inline-flex;align-items:center;gap:5px;padding:8px 14px;font-size:12px;white-space:nowrap;" onclick="printCensusRoster()">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              Print Filtered Census
             </button>
           </div>
         </div>
-
-        <div id="censusActiveTable" class="score-table score-table-responsive" style="box-shadow:none;border-radius:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;width:100%;">
-          <table style="min-width:920px;width:100%;border-collapse:collapse;">
-            <thead>
-              <tr>
-                <th style="white-space:nowrap;">Section</th>
-                <th style="white-space:nowrap;">Grade Level & Strand</th>
-                <th style="white-space:nowrap;">Class Adviser</th>
-                <th style="white-space:nowrap;">Enrolled Headcount</th>
-                <th style="white-space:nowrap;">Capacity Utilization (Max: 45)</th>
-                <th style="white-space:nowrap;">Official Master Sheet</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${secCensusRows.length ? secCensusRows.map(s => `
-                <tr>
-                  <td style="white-space:nowrap;">
-                    <strong><span class="user-role-badge student" style="font-size:12.5px;padding:3px 9px;white-space:nowrap;">${escHtml(s.name)}</span></strong>
-                  </td>
-                  <td style="white-space:nowrap;">${escHtml(s.gradeLevel)} · <span class="role-tag student" style="white-space:nowrap;">${escHtml(s.strand)}</span></td>
-                  <td style="white-space:nowrap;">${escHtml(s.adviser)}</td>
-                  <td style="white-space:nowrap;"><strong>${s.enrolled}</strong> students</td>
-                  <td style="white-space:nowrap;">
-                    <div style="display:flex;align-items:center;gap:8px;white-space:nowrap;">
-                      <div style="flex:1;height:7px;background:#e2e8f0;border-radius:4px;overflow:hidden;min-width:80px;max-width:140px;">
-                        <div style="height:100%;width:${s.utilPct}%;background:${s.utilPct > 90 ? '#dc2626' : s.utilPct > 75 ? '#0284c7' : '#059669'};border-radius:4px;"></div>
-                      </div>
-                      <span style="font-size:11.5px;font-weight:700;color:${s.utilPct > 90 ? '#dc2626' : '#475569'};white-space:nowrap;">${s.utilPct}% (${s.enrolled}/45)</span>
-                    </div>
-                  </td>
-                  <td style="white-space:nowrap;">
-                    <button class="table-act-btn take" style="display:inline-flex;align-items:center;gap:5px;padding:6px 12px;font-size:12px;white-space:nowrap;" onclick="openSectionReportModal('${escHtml(s.name)}')">
-                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                      Print Master Sheet
-                    </button>
-                  </td>
-                </tr>
-              `).join('') : `
-                <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted);white-space:nowrap;">No sections configured in the census yet.</td></tr>
-              `}
-            </tbody>
-          </table>
+        <div id="censusRosterContent">
+          ${renderCensusRosterTables(activeStudents)}
         </div>
+      </div>
 
-        <div id="censusArchivedTable" class="score-table score-table-responsive" style="display:none;box-shadow:none;border-radius:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;width:100%;">
+      <!-- ARCHIVED SECTIONS AUDIT TRAIL -->
+      <div style="background:#ffffff;border:1.5px solid var(--blue-light);border-radius:18px;padding:24px;box-shadow:var(--shadow);">
+        <div style="margin-bottom:12px;">
+          <h3 style="font-size:15.5px;font-weight:800;color:var(--text-primary);margin:0 0 2px 0;">Archived Sections — Audit Trail</h3>
+          <span style="font-size:12px;color:var(--text-muted);">Archived sections are excluded from active headcounts and kept only for record audit</span>
+        </div>
+        <div class="score-table score-table-responsive" style="box-shadow:none;border-radius:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;width:100%;">
           <table style="min-width:920px;width:100%;border-collapse:collapse;">
             <thead>
               <tr>
                 <th style="white-space:nowrap;">Section</th>
                 <th style="white-space:nowrap;">Grade Level & Strand</th>
                 <th style="white-space:nowrap;">Class Adviser</th>
-                <th style="white-space:nowrap;">Enrolled Headcount</th>
+                <th style="white-space:nowrap;">Last Headcount</th>
                 <th style="white-space:nowrap;">Archived Date</th>
                 <th style="white-space:nowrap;">Status</th>
               </tr>
@@ -6425,16 +6420,12 @@ function renderAdminClassRecordCensus() {
             <tbody>
               ${archivedCensusRows.length ? archivedCensusRows.map(s => `
                 <tr style="opacity:0.85;background:#fffdfa;">
-                  <td style="white-space:nowrap;">
-                    <strong><span class="user-role-badge student" style="font-size:12.5px;padding:3px 9px;white-space:nowrap;">${escHtml(s.name)}</span></strong>
-                  </td>
+                  <td style="white-space:nowrap;"><strong><span class="user-role-badge student" style="font-size:12.5px;padding:3px 9px;white-space:nowrap;">${escHtml(s.name)}</span></strong></td>
                   <td style="white-space:nowrap;">${escHtml(s.gradeLevel)} · <span class="role-tag student" style="white-space:nowrap;">${escHtml(s.strand)}</span></td>
                   <td style="white-space:nowrap;">${escHtml(s.adviser)}</td>
                   <td style="white-space:nowrap;"><strong>${s.enrolled}</strong> students</td>
                   <td style="white-space:nowrap;">${s.archivedAt ? new Date(s.archivedAt).toLocaleDateString('en-US', {month:'short',day:'numeric',year:'numeric'}) : 'N/A'}</td>
-                  <td style="white-space:nowrap;">
-                    <span style="background:#fef3c7;color:#b45309;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:6px;display:inline-block;">📦 Archived</span>
-                  </td>
+                  <td style="white-space:nowrap;"><span style="background:#fef3c7;color:#b45309;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:6px;display:inline-block;">📦 Archived</span></td>
                 </tr>
               `).join('') : `
                 <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted);white-space:nowrap;">No archived sections.</td></tr>
@@ -6570,7 +6561,7 @@ function renderPage(page) {
   if (fab) fab.style.display = (page === 'chats') ? 'none' : 'flex';
 
   if (page === 'notifications' && typeof loadNotificationsFromDB === 'function') loadNotificationsFromDB({ rerender: true });
-  if (page === 'users' || page === 'classrec') loadUsersFromDB();
+  if (page === 'users' || page === 'classrec' || page === 'reports') loadUsersFromDB();
   if (page === 'classrec') loadClassRecAttempts();
   if (page === 'quiz') {
     loadQuizzesFromDB();

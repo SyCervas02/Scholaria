@@ -957,7 +957,7 @@ async function loadUsersFromDB() {
     if (typeof currentPage !== 'undefined' && currentPage === 'users') {
       const wrap = document.getElementById('userManagementContentWrap');
       if (wrap) wrap.innerHTML = renderUserManagementContent();
-    } else if (typeof currentPage !== 'undefined' && (currentPage === 'dashboard' || currentPage === 'classrec')) {
+    } else if (typeof currentPage !== 'undefined' && (currentPage === 'dashboard' || currentPage === 'classrec' || currentPage === 'reports')) {
       const mainContent = document.getElementById('mainContent');
       if (mainContent && typeof getPageContent === 'function') {
         mainContent.innerHTML = getPageContent(ROLE, currentPage);
