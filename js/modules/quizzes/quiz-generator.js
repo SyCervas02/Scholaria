@@ -286,6 +286,27 @@ function setDeadlinePreset(type) {
   renderQuizModal();
 }
 
+function setQuizDeadlineEnabled(enabled) {
+  if (!enabled) {
+    quizGen.dueDate = '';
+    renderQuizModal();
+    return;
+  }
+  const target = new Date();
+  target.setHours(23, 59, 0, 0);
+  if (target <= new Date()) target.setDate(target.getDate() + 1);
+  const endOfYear = new Date(target.getFullYear(), 11, 31, 23, 59, 0, 0);
+  if (target > endOfYear) target.setTime(endOfYear.getTime());
+  const localValue = new Date(target.getTime() - target.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  updateQuizDueDate(localValue);
+}
+
+function updateQuizDatePart(dateVal) {
+  if (!dateVal) return;
+  const { selectedTime } = getQuizDueDateParts();
+  updateQuizDueDate(`${dateVal}T${selectedTime}`);
+}
+
 function updateQuizMonthPart(mIdx) {
   const m = parseInt(mIdx, 10);
   const { selectedYear, selectedDay, selectedTime } = getQuizDueDateParts();
@@ -2824,147 +2845,49 @@ function renderQuizModal() {
           <span class="qz-step-banner-tag">Step 3 of 5</span>
         </div>
 
-        <!-- ── DEADLINE CARD ── -->
-        <div class="gen-field qz-card-field">
-          <div class="qz-card-header">
-            <label><span>📅</span> Quiz Expiration / Due Date &amp; Time</label>
-            <span class="qz-card-sublabel">${quizGen.dueDate ? 'Deadline Active' : 'Optional · No Expiration'}</span>
+        <!-- DEADLINE -->
+        <div class="gen-field qz-card-field qz-deadline-card">
+          <div class="qz-deadline-heading">
+            <label>Quiz Due Date &amp; Time</label>
+            <label class="qz-deadline-toggle"><input type="checkbox" ${quizGen.dueDate ? 'checked' : ''} onchange="setQuizDeadlineEnabled(this.checked)"><span>Set deadline</span></label>
           </div>
-
-          <div class="count-pills" style="margin-bottom:6px;">
-            <div class="count-pill ${!quizGen.dueDate ? 'on' : ''}" onclick="setDeadlinePreset('none')">No Deadline</div>
-            <div class="count-pill" onclick="setDeadlinePreset('today')">Today 11:59 PM</div>
-            <div class="count-pill" onclick="setDeadlinePreset('tomorrow')">Tomorrow 11:59 PM</div>
-            <div class="count-pill" onclick="setDeadlinePreset('3days')">In 3 Days</div>
-            <div class="count-pill" onclick="setDeadlinePreset('1week')">In 1 Week</div>
-          </div>
-
-          <div class="qz-datetime-grid-4">
+          <div class="qz-deadline-fields ${quizGen.dueDate ? '' : 'disabled'}">
             <div class="qz-dt-item">
-              <span class="qz-dt-label">Month</span>
-              <select class="qz-dt-select" onchange="updateQuizMonthPart(this.value)">
-                ${MONTH_NAMES.map((mn, idx) => `<option value="${idx}" ${selectedMonth === idx ? 'selected' : ''}>${mn}</option>`).join('')}
-              </select>
-            </div>
-            <div class="qz-dt-item">
-              <span class="qz-dt-label">Day</span>
-              <select class="qz-dt-select" onchange="updateQuizDayPart(this.value)">
-                ${dayOptions}
-              </select>
-            </div>
-            <div class="qz-dt-item">
-              <span class="qz-dt-label">Year</span>
-              <select class="qz-dt-select" onchange="updateQuizYearPart(this.value)">
-                <option value="${currentYear}" ${selectedYear === currentYear ? 'selected' : ''}>${currentYear}</option>
-              </select>
+              <span class="qz-dt-label">Date</span>
+              <input type="date" class="qz-dt-select" value="${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-${String(selectedDay).padStart(2, '0')}" min="${currentYear}-01-01" max="${currentYear}-12-31" ${quizGen.dueDate ? '' : 'disabled'} onchange="updateQuizDatePart(this.value)">
             </div>
             <div class="qz-dt-item">
               <span class="qz-dt-label">Time</span>
-              <input type="time" class="qz-dt-select" value="${selectedTime}" onchange="updateQuizTimePart(this.value)">
+              <input type="time" class="qz-dt-select" value="${selectedTime}" ${quizGen.dueDate ? '' : 'disabled'} onchange="updateQuizTimePart(this.value)">
             </div>
           </div>
-
-          ${quizGen.dueDate ? `
-          <div class="qz-deadline-active-badge">
-            <div class="qz-dab-text">
-              <span>⏰</span>
-              <span><strong>Deadline Set:</strong> ${formattedDeadline}</span>
-            </div>
-            <button type="button" class="qz-dab-clear" onclick="setDeadlinePreset('none')" title="Remove deadline">&times; Clear</button>
-          </div>
-          ` : `
-          <span style="font-size:11.5px;color:var(--text-muted);margin-top:2px;display:block;">
-            🕒 Select month by name · Hour &amp; minute selectable · Restricted up to <strong>${currentYear}</strong> only · Past dates blocked.
-          </span>
-          `}
         </div>
 
         <!-- ── TIMER CARD ── -->
         ${quizGen.type === 'standard' ? `
-        <div class="gen-field standard-timer-field">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-            <label style="color:#1e40af;display:flex;align-items:center;gap:6px;margin-bottom:0;font-weight:700;font-size:13px;">
-              <span>⏱️</span> Quiz Time Limit (Minutes)
-            </label>
-            <span style="font-size:11.5px;color:var(--text-muted);font-weight:600;">
-              ${quizGen.timeLimitMinutes > 0 ? `<strong style="color:var(--blue);">${quizGen.timeLimitMinutes} minute${quizGen.timeLimitMinutes === 1 ? '' : 's'}</strong> countdown` : 'Untimed (No time limit)'}
-            </span>
-          </div>
-
-          <div class="count-pills" style="margin-bottom:10px;">
-            ${[
-              { val: 0, label: 'Untimed' },
-              { val: 5, label: '5m' },
-              { val: 10, label: '10m' },
-              { val: 15, label: '15m' },
-              { val: 20, label: '20m' },
-              { val: 30, label: '30m' },
-              { val: 45, label: '45m' },
-              { val: 60, label: '60m' }
-            ].map(t => `
-              <div class="count-pill ${quizGen.timeLimitMinutes === t.val ? 'on' : ''}"
-                   style="border-radius:8px;padding:6px 13px;font-size:12px;font-weight:600;"
-                   onclick="setStandardTimeLimit(${t.val})">
-                ${t.label}
-              </div>
-            `).join('')}
-          </div>
-
-          <div class="custom-count-row" style="margin-top:2px;">
-            <span class="cc-label">Adjust custom minutes:</span>
-            <div style="display:inline-flex;align-items:center;gap:3px;background:#fff;border:1.5px solid var(--blue-light);border-radius:8px;padding:2px 6px;">
-              <button type="button" class="sq-step-btn" onclick="adjustStandardTimeLimit(-1)" title="Decrease 1 minute">−</button>
-              <input type="number" min="0" max="180" class="custom-count-input" style="width:65px !important;text-align:center;padding:3px 4px !important;border:none !important;font-weight:700;color:var(--blue);" value="${quizGen.timeLimitMinutes || ''}" placeholder="0" oninput="updateStandardTimeLimitInput(this.value)">
-              <button type="button" class="sq-step-btn" onclick="adjustStandardTimeLimit(1)" title="Increase 1 minute">+</button>
-            </div>
-            <span class="cc-hint">minutes (0 = untimed · auto-submits when time expires)</span>
-          </div>
+        <div class="gen-field qz-soft-card">
+          <label>Quiz Time Limit</label>
+          <div class="qz-inline-input"><input type="number" min="0" max="180" value="${quizGen.timeLimitMinutes || 0}" oninput="updateStandardTimeLimitInput(this.value)"><span>minutes</span><small>Enter 0 for an untimed quiz.</small></div>
         </div>
         ` : ''}
 
         <!-- ── QUESTION FORMATS SELECTION ── -->
         <div class="gen-field">
           <label>Question Formats</label>
-          <div class="format-grid">
-            <div class="format-chip ${quizGen.formats.has('mc') ? 'on' : ''}" onclick="toggleFormat('mc')">Multiple Choice</div>
-            <div class="format-chip ${quizGen.formats.has('tf') ? 'on' : ''}" onclick="toggleFormat('tf')">True or False</div>
-            <div class="format-chip ${quizGen.formats.has('id') ? 'on' : ''}" onclick="toggleFormat('id')">Identification</div>
-            <div class="format-chip ${quizGen.formats.has('match') ? 'on' : ''}" onclick="toggleFormat('match')">Matching Type</div>
-            <div class="format-chip ${quizGen.formats.size === 4 ? 'on' : ''}" onclick="setAllFormats()">All Formats</div>
+          <div class="format-grid qz-format-cards">
+            ${[['mc','Multiple Choice'],['tf','True or False'],['id','Identification'],['match','Matching Type']].map(([key,name]) => `
+              <label class="qz-format-card ${quizGen.formats.has(key) ? 'on' : ''}">
+                <input type="checkbox" ${quizGen.formats.has(key) ? 'checked' : ''} onchange="toggleFormat('${key}')">
+                <span>${name}</span>
+              </label>`).join('')}
           </div>
         </div>
 
         <!-- ── OPTIONS COUNT SELECTOR (IF MULTIPLE CHOICE SELECTED) ── -->
         ${quizGen.formats.has('mc') ? `
-        <div class="gen-field" style="background:#f8fbff;border:1.5px solid #dbeafe;border-radius:12px;padding:12px 16px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
-            <div>
-              <label style="margin-bottom:2px;color:#1e40af;font-weight:700;">Choices per Multiple Choice Question</label>
-              <span style="font-size:11.5px;color:#64748b;">Choose presets or specify custom amount (2 to 8 choices)</span>
-            </div>
-            <div class="count-pills">
-              ${[2, 3, 4, 5, 6].map(num => `
-                <div class="count-pill ${(quizGen.optionsCount || 4) === num ? 'on' : ''}"
-                     style="padding:5px 12px;font-size:12px;font-weight:700;"
-                     onclick="setOptionsCount(${num})">
-                  ${num} Choices
-                </div>
-              `).join('')}
-            </div>
-          </div>
-          <div class="custom-count-row" style="margin-top:4px;">
-            <span class="cc-label">Or custom choice amount:</span>
-            <div style="display:inline-flex;align-items:center;gap:3px;background:#fff;border:1.5px solid var(--blue-light);border-radius:8px;padding:2px 6px;">
-              <button type="button" class="sq-step-btn" onclick="adjustOptionsCount(-1)" title="Decrease choices">−</button>
-              <input type="number" min="2" max="8" class="custom-count-input" style="width:55px !important;text-align:center;padding:3px 4px !important;border:none !important;font-weight:700;color:var(--blue);" value="${quizGen.optionsCount || 4}" oninput="updateCustomOptionsCountInput(this.value)">
-              <button type="button" class="sq-step-btn" onclick="adjustOptionsCount(1)" title="Increase choices">+</button>
-            </div>
-            <span class="cc-hint">choices (2 to 8 supported · Options A through ${String.fromCharCode(64 + Math.min(8, Math.max(2, quizGen.optionsCount || 4)))})</span>
-          </div>
-          <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #bfdbfe;display:flex;align-items:center;gap:8px;font-size:12px;color:#1e3a8a;">
-            <span>💡</span>
-            <span><strong>Multiple Correct Answers (Multi-Select):</strong> You can select 2 or more correct answers on any Multiple Choice question in Step 5 (Preview &amp; Edit) by clicking the <strong>☑️ Make Multi-Select</strong> button or toggle!</span>
-          </div>
+        <div class="gen-field qz-soft-card">
+          <label>Choices per Multiple Choice Question</label>
+          <div class="qz-inline-input"><input type="number" min="2" max="8" value="${quizGen.optionsCount || 4}" oninput="updateCustomOptionsCountInput(this.value)"><span>choices</span><small>2 to 8 choices supported</small></div>
         </div>
         ` : ''}
 
@@ -2974,11 +2897,11 @@ function renderQuizModal() {
           <label>Question Distribution Style</label>
           <div class="dist-mode-pills">
             <div class="dist-mode-pill ${quizGen.distributionMode === 'balanced' ? 'on' : ''}" onclick="setDistributionMode('balanced')">
-              <div class="dmp-title">⚖️ Balanced Distribution</div>
+              <div class="dmp-title"><span class="qz-radio"></span>Balanced Distribution</div>
               <div class="dmp-desc">Evenly balances amounts across selected styles (${selectedFmtList.map(f => formatNames[f]).join(' & ')})</div>
             </div>
             <div class="dist-mode-pill ${quizGen.distributionMode === 'custom' ? 'on' : ''}" onclick="setDistributionMode('custom')">
-              <div class="dmp-title">🎯 Custom Amount per Type</div>
+              <div class="dmp-title"><span class="qz-radio"></span>Custom Amount per Type</div>
               <div class="dmp-desc">Set specific numbers for each question style (e.g. 5 Multiple Choice + 5 True/False)</div>
             </div>
           </div>
@@ -2987,7 +2910,7 @@ function renderQuizModal() {
 
         ${isCustomMode ? `
         <div class="gen-field custom-dist-section">
-          <label>Set Question Count for Each Format</label>
+          <label>Question Count per Format</label>
           <div class="dist-inputs-grid">
             ${selectedFmtList.map(fmt => {
               const val = quizGen.formatCounts[fmt] || 0;
@@ -3016,19 +2939,8 @@ function renderQuizModal() {
         ` : `
         <div class="gen-field">
           <label>Total Number of Questions</label>
-          <div class="count-pills">
-            <div class="count-pill ${quizGen.count === 'auto' ? 'on' : ''}" onclick="selectCount('auto')">Automatic</div>
-            <div class="count-pill ${quizGen.count === 5 ? 'on' : ''}" onclick="selectCount(5)">5</div>
-            <div class="count-pill ${quizGen.count === 10 ? 'on' : ''}" onclick="selectCount(10)">10</div>
-            <div class="count-pill ${quizGen.count === 15 ? 'on' : ''}" onclick="selectCount(15)">15</div>
-            <div class="count-pill ${quizGen.count === 20 ? 'on' : ''}" onclick="selectCount(20)">20</div>
-            <div class="count-pill ${quizGen.count === 25 ? 'on' : ''}" onclick="selectCount(25)">25</div>
-          </div>
-          <div class="custom-count-row">
-            <span class="cc-label">Or type custom amount:</span>
-            <input type="number" min="1" max="60" placeholder="e.g. 7 or 9" class="custom-count-input" value="${quizGen.customCount}" oninput="updateCustomCountInput(this.value)">
-            <span class="cc-hint">${typeof quizGen.count === 'number' ? `(${quizGen.count} questions total${isMultiFormat ? ' · evenly balanced' : ''})` : '(System will choose optimal balanced count)'}</span>
-          </div>
+          <div class="qz-inline-input"><input type="number" min="1" max="60" placeholder="Automatic" value="${quizGen.count === 'auto' ? '' : quizGen.count}" onchange="this.value ? selectCount(Number(this.value)) : selectCount('auto')"><span>questions</span></div>
+          <div class="qz-count-help">${typeof quizGen.count === 'number' ? `${Math.ceil(quizGen.count / Math.max(1, selectedFmtList.length))} ${selectedFmtList.map(f => formatNames[f]).join(' + ')}` : 'Leave blank for an automatic count'} · Maximum 60 questions</div>
         </div>
         `}
 
@@ -3045,6 +2957,11 @@ function renderQuizModal() {
               </div>
             </div>
           </label>
+        </div>
+
+        <div class="qz-soft-card qz-settings-summary">
+          <label>Quiz Settings Summary</label>
+          <div>${quizGen.distributionMode === 'custom' ? totalCalculatedCount : (quizGen.count === 'auto' ? 'Automatic' : quizGen.count)} questions · ${quizGen.distributionMode === 'custom' ? 'Custom' : 'Balanced'} · ${selectedFmtList.map(f => formatNames[f]).join(' & ')}${quizGen.formats.has('mc') ? ` · ${quizGen.optionsCount || 4} choices` : ''} · ${quizGen.timeLimitMinutes > 0 ? `${quizGen.timeLimitMinutes} minutes` : 'Untimed'}</div>
         </div>
 
         <!-- ── CONFIRM DATA REVIEW BOX ── -->
