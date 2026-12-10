@@ -2547,6 +2547,78 @@ app.get('/api/class-records', async (req, res) => {
   res.json({ records: data || [] });
 });
 
+app.post('/api/class-records', async (req, res) => {
+  const profile = await requireUser(req, res);
+  if (!profile) return;
+  if (!['teacher', 'admin'].includes(profile.role)) return res.status(403).json({ error: 'Teacher or Admin only' });
+
+  const { section, quiz_id, quiz_title, subject, entries } = req.body || {};
+  if (!quiz_id || !Array.isArray(entries) || !entries.length) {
+    return res.status(400).json({ error: 'quiz_id and at least one entry are required' });
+  }
+
+  const savedRecords = [];
+  for (const entry of entries) {
+    const numScore = Number(entry?.score);
+    if (!Number.isFinite(numScore) || numScore < 0 || numScore > 100) {
+      return res.status(400).json({ error: 'Each score must be a number between 0 and 100' });
+    }
+    const studentId = String(entry.student_id || entry.student_name || '').trim();
+    const studentName = String(entry.student_name || '').trim();
+    if (!studentId && !studentName) continue;
+
+    const payload = {
+      student_id: studentId,
+      student_name: studentName || studentId,
+      section: String(section || entry.section || '').trim(),
+      subject: String(subject || 'General').trim(),
+      strand: String(entry.strand || '').trim(),
+      quiz_id: String(quiz_id),
+      quiz_title: String(quiz_title || quiz_id),
+      score: numScore,
+      total_items: 100,
+      score_percentage: Math.round(numScore * 100) / 100,
+      submitted_at: new Date().toISOString()
+    };
+
+    let existingQuery = supabaseAdmin
+      .from('class_records')
+      .select('id')
+      .eq('quiz_id', payload.quiz_id)
+      .limit(1);
+
+    if (studentId) {
+      existingQuery = existingQuery.eq('student_id', studentId);
+    } else {
+      existingQuery = existingQuery.eq('student_name', studentName);
+    }
+
+    const { data: existingRows, error: findErr } = await existingQuery;
+    if (findErr) return res.status(500).json({ error: findErr.message });
+
+    if (existingRows && existingRows.length) {
+      const { data: updated, error: updErr } = await supabaseAdmin
+        .from('class_records')
+        .update(payload)
+        .eq('id', existingRows[0].id)
+        .select('*')
+        .single();
+      if (updErr) return res.status(500).json({ error: updErr.message });
+      if (updated) savedRecords.push(updated);
+    } else {
+      const { data: inserted, error: insErr } = await supabaseAdmin
+        .from('class_records')
+        .insert(payload)
+        .select('*')
+        .single();
+      if (insErr) return res.status(500).json({ error: insErr.message });
+      if (inserted) savedRecords.push(inserted);
+    }
+  }
+
+  res.json({ success: true, records: savedRecords });
+});
+
 app.get('/api/users', async (req, res) => {
   const profile = await requireUser(req, res);
   if (!profile) return;

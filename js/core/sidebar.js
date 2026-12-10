@@ -251,7 +251,7 @@ function openStudentGradePanel(studentKey) {
   const registeredStud = registeredUsers.find(u => (u.dbId || u.id || u.name) === studentKey) || { name: studentData.name, id: studentKey };
   const studAttempts = deduplicateQuizAttempts(allAttempts.filter(a => isAttemptBelongingToStudent(a, registeredStud)));
 
-  if (takenEl) takenEl.textContent = `${studAttempts.length} quiz${studAttempts.length === 1 ? '' : 'zes'}`;
+  if (takenEl) takenEl.textContent = `${studentData.quizzesTakenCount} quiz${studentData.quizzesTakenCount === 1 ? '' : 'zes'}`;
   if (gradeEl) gradeEl.textContent = studentData.avg !== null ? `${studentData.avg.toFixed(2)}%` : '—';
   if (statusEl) {
     if (studentData.avg === null) {
@@ -287,22 +287,42 @@ function renderStudentGradePanelContent() {
   const registeredStud = registeredUsers.find(u => (u.dbId || u.id || u.name) === selectedStudentForPanelKey) || { name: selectedStudentForPanelKey, id: selectedStudentForPanelKey };
   let studAttempts = deduplicateQuizAttempts(allAttempts.filter(a => isAttemptBelongingToStudent(a, registeredStud)));
 
-  if (!studAttempts.length) {
-    listEl.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:30px;font-size:13px;">No quiz submissions recorded yet for this student.</div>`;
-    return;
-  }
-
+  const custom = getCustomClassRecEntries();
+  const customData = custom[selectedStudentForPanelKey] || custom[String(registeredStud.dbId || '')] || custom[String(registeredStud.id || '')] || custom[String(registeredStud.school_id || '')] || custom[String(registeredStud.name || '')] || {};
   const customQList = typeof customQuizzes !== 'undefined' ? customQuizzes : [];
+  const allQuizzesPool = getClassRecordQuizzes();
 
   let formatted = studAttempts.map(a => {
     const qMatch = customQList.find(cq => String(cq.id).toLowerCase() === String(a.quiz_id).toLowerCase() || String(cq.title || '').toLowerCase() === String(a.quiz_title || '').toLowerCase());
+    const qId = qMatch ? String(qMatch.id) : String(a.quiz_id || '');
     const title = qMatch ? qMatch.title : (a.quiz_title || a.quiz_id || 'Quiz Assessment');
-    const score = a.score || 0;
-    const total = a.total_items || 10;
+    const customOverride = qId && customData[qId] !== undefined && customData[qId] !== null && String(customData[qId]).trim() !== '' ? Number(customData[qId]) : null;
+    const score = customOverride !== null && !isNaN(customOverride) ? customOverride : (a.score || 0);
+    const total = customOverride !== null && !isNaN(customOverride) ? 100 : (a.total_items || 10);
     const pct = total ? Math.round((score / total) * 100) : 0;
     const dateStr = a.submitted_at ? new Date(a.submitted_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Recently submitted';
-    return { title, score, total, pct, dateStr, submittedAt: a.submitted_at ? new Date(a.submitted_at).getTime() : Date.now() };
+    return { quizId: qId, title, score, total, pct, dateStr, submittedAt: a.submitted_at ? new Date(a.submitted_at).getTime() : Date.now() };
   });
+
+  Object.keys(customData).forEach(qId => {
+    if (qId === 'subject') return;
+    const val = customData[qId];
+    if (val === undefined || val === null || String(val).trim() === '') return;
+    const numVal = Number(val);
+    if (isNaN(numVal)) return;
+    const alreadyInList = formatted.some(f => String(f.quizId).toLowerCase() === String(qId).toLowerCase());
+    if (!alreadyInList) {
+      const qMatch = allQuizzesPool.find(q => String(q.id).toLowerCase() === String(qId).toLowerCase()) || customQList.find(cq => String(cq.id).toLowerCase() === String(qId).toLowerCase());
+      const title = qMatch ? qMatch.title : qId;
+      const pct = Math.min(100, Math.max(0, Math.round(numVal)));
+      formatted.push({ quizId: qId, title, score: pct, total: 100, pct, dateStr: 'Manual class record entry', submittedAt: Date.now() });
+    }
+  });
+
+  if (!formatted.length) {
+    listEl.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:30px;font-size:13px;">No quiz submissions recorded yet for this student.</div>`;
+    return;
+  }
 
   if (sortVal === 'newest') {
     formatted.sort((a, b) => b.submittedAt - a.submittedAt);
@@ -344,11 +364,30 @@ async function loadClassRecAttempts(force = true) {
   if (isFetchingClassRecAttempts && !force) return;
   isFetchingClassRecAttempts = true;
   try {
-    // 1. Query dedicated class_records table from Supabase
+    // 1. Query dedicated class_records table from Supabase (plus authenticated API fallback)
     let crData = [];
     try {
       const { data } = await db.from('class_records').select('*').order('submitted_at', { ascending: false });
       if (data && data.length) crData = data.filter(item => !isArtificialSeedAttempt(item));
+    } catch(err) {}
+    try {
+      const { data: sessionData } = await db.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (token && typeof API_BASE !== 'undefined') {
+        const res = await fetch(`${API_BASE}/api/class-records`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          if (Array.isArray(json.records)) {
+            json.records.forEach(item => {
+              if (!isArtificialSeedAttempt(item) && !crData.some(ex => ex.id && item.id && ex.id === item.id)) {
+                crData.push(item);
+              }
+            });
+          }
+        }
+      }
     } catch(err) {}
 
     // 2. Query quiz_attempts table from Supabase
@@ -480,7 +519,11 @@ function toggleClassRecAddMenu() {
 
 function classRecAddMenuHtml() {
   return `<div class="cr-add-menu-wrap">
-    <button type="button" class="cr-add-main" onclick="toggleClassRecAddMenu()"><span>＋</span> Add Entries <span class="cr-add-chevron">⌄</span></button>
+    <button type="button" class="cr-add-main" onclick="toggleClassRecAddMenu()">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Add Entries
+      <svg class="cr-add-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
     <div class="cr-add-menu" id="classRecAddMenu">
       <button type="button" onclick="openAddClassRecordModal('multiple')"><span>☷</span>Enter Multiple Scores</button>
       <button type="button" onclick="openAddClassRecordModal('excel')"><span>▧</span>Import from Excel</button>
@@ -639,22 +682,89 @@ function renderClassRecordEntryModal() {
   actions.innerHTML = `<button type="button" class="foot-btn-secondary" onclick="closeAddClassRecordModal()">Cancel</button><button id="crSaveBulkButton" type="button" class="gen-btn" onclick="saveClassRecBulkScores()" ${ready ? '' : 'disabled'}>Save ${ready} ${ready === 1 ? 'Entry' : 'Entries'}</button>`;
 }
 
-function saveClassRecScores(records) {
+async function saveClassRecScores(records) {
   if (!classRecEntrySection) { showToast('Please select an assigned section', 'error'); return false; }
   if (!classRecEntryQuiz) { showToast('Please select a quiz or assessment', 'error'); return false; }
   if (!records.length) { showToast('Enter at least one score to save', 'error'); return false; }
   const custom = getCustomClassRecEntries();
+  const selectedQuiz = getClassRecordQuizzes().find(q => String(q.id) === String(classRecEntryQuiz));
+  const quizTitle = selectedQuiz?.title || String(classRecEntryQuiz);
+  const subjectName = classRecEntrySubject || selectedQuiz?.subject || selectedQuiz?.subject_name || 'General';
+  const nowIso = new Date().toISOString();
+
   records.forEach(({ student, score }) => {
     const key = classRecStudentKey(student);
     if (!custom[key]) custom[key] = {};
     const safeScore = Math.min(100, Math.max(0, Number(score)));
     custom[key][classRecEntryQuiz] = safeScore;
-    custom[key].subject = classRecEntrySubject || 'General';
+    custom[key].subject = subjectName;
+
+    // Also keep in-memory classRecAttemptsCache in sync immediately
+    const studId = classRecStudentId(student) || key;
+    const studName = student.name || student.full_name || '';
+    const existingIdx = classRecAttemptsCache.findIndex(a =>
+      String(a.quiz_id || '').toLowerCase() === String(classRecEntryQuiz).toLowerCase() &&
+      (String(a.student_id || '').toLowerCase() === String(studId).toLowerCase() ||
+       (studName && String(a.student_name || '').toLowerCase() === studName.toLowerCase()))
+    );
+    const cacheItem = {
+      student_id: studId,
+      student_name: studName,
+      section: classRecEntrySection,
+      subject: subjectName,
+      strand: student.strand || '',
+      quiz_id: String(classRecEntryQuiz),
+      quiz_title: quizTitle,
+      score: safeScore,
+      total_items: 100,
+      score_percentage: safeScore,
+      submitted_at: nowIso
+    };
+    if (existingIdx >= 0) {
+      classRecAttemptsCache[existingIdx] = Object.assign({}, classRecAttemptsCache[existingIdx], cacheItem);
+    } else {
+      classRecAttemptsCache.unshift(cacheItem);
+    }
   });
   localStorage.setItem('scholaria_classrec_custom_v1', JSON.stringify(custom));
+
   showToast(`${records.length} class record ${records.length === 1 ? 'entry' : 'entries'} saved`, 'success');
   closeAddClassRecordModal();
   if (typeof renderPage === 'function') renderPage('classrec');
+
+  // Persist to backend database (Supabase class_records)
+  try {
+    const { data: sessionData } = await db.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (token && typeof API_BASE !== 'undefined') {
+      const res = await fetch(`${API_BASE}/api/class-records`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          section: classRecEntrySection,
+          quiz_id: String(classRecEntryQuiz),
+          quiz_title: quizTitle,
+          subject: subjectName,
+          entries: records.map(({ student, score }) => ({
+            student_id: classRecStudentId(student) || classRecStudentKey(student),
+            student_name: student.name || student.full_name || '',
+            strand: student.strand || '',
+            section: student.section || classRecEntrySection,
+            score
+          }))
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        console.warn('Class record server save failed:', err.error || res.status);
+      }
+    }
+  } catch (err) {
+    console.warn('Class record server sync notice:', err?.message || err);
+  }
   return true;
 }
 
@@ -1131,7 +1241,7 @@ function buildRealClassRecordEntries() {
     return true;
   }).map(u => {
     const key = u.dbId || u.id || u.name;
-    const customData = custom[key] || {};
+    const customData = custom[key] || custom[String(u.dbId || '')] || custom[String(u.id || '')] || custom[String(u.school_id || '')] || custom[String(u.name || '')] || {};
 
     const studAttempts = deduplicateQuizAttempts(allAttempts.filter(a => isAttemptBelongingToStudent(a, u)));
 
@@ -1149,7 +1259,14 @@ function buildRealClassRecordEntries() {
         (a.quiz_title && String(a.quiz_title).toLowerCase() === String(q.title || '').toLowerCase())
       );
 
-      if (attempt) {
+      const hasCustom = customData[q.id] !== undefined && customData[q.id] !== null && String(customData[q.id]).trim() !== '';
+      if (hasCustom) {
+        const parsed = Number(customData[q.id]);
+        if (!isNaN(parsed)) {
+          scorePct = parsed;
+          hasRealData = true;
+        }
+      } else if (attempt) {
         if (attempt.score_percentage !== undefined && attempt.score_percentage !== null) {
           scorePct = Math.round(Number(attempt.score_percentage));
         } else if (attempt.score !== undefined && attempt.total_items) {
@@ -1158,10 +1275,6 @@ function buildRealClassRecordEntries() {
           scorePct = Math.round(Number(attempt.score));
         }
         isLive = true;
-        hasRealData = true;
-      } else if (customData[q.id] !== undefined) {
-        const parsed = Number(customData[q.id]);
-        if (!isNaN(parsed)) scorePct = parsed;
         hasRealData = true;
       }
 
@@ -1176,31 +1289,7 @@ function buildRealClassRecordEntries() {
       quizScores[q.id] = { scorePct, isLive };
     });
 
-    let avg = validScoresCount > 0 ? Math.min(100, Math.max(0, Number((validScoresSum / validScoresCount).toFixed(2)))) : null;
-
-    if (studAttempts.length > 0) {
-      hasRealData = true;
-      let attSum = 0;
-      let attCnt = 0;
-      studAttempts.forEach(sa => {
-        let p = null;
-        if (sa.score_percentage !== undefined && sa.score_percentage !== null) {
-          p = Number(sa.score_percentage);
-        } else if (sa.score !== undefined && sa.total_items) {
-          p = (Number(sa.score) / Number(sa.total_items)) * 100;
-        } else if (sa.score !== undefined) {
-          p = Number(sa.score);
-        }
-        if (p !== null && !isNaN(p) && isFinite(p)) {
-          p = Math.min(100, Math.max(0, p));
-          attSum += p;
-          attCnt++;
-        }
-      });
-      if (attCnt > 0) {
-        avg = Math.min(100, Math.max(0, Number((attSum / attCnt).toFixed(2))));
-      }
-    }
+    const avg = validScoresCount > 0 ? Math.min(100, Math.max(0, Number((validScoresSum / validScoresCount).toFixed(2)))) : null;
 
     return {
       key,
@@ -1209,7 +1298,7 @@ function buildRealClassRecordEntries() {
       strand: u.strand || 'General',
       subject: customData.subject || (ROLE === 'teacher' ? (CURRENT_PROFILE?.subjects || 'STEM, HUMSS') : 'STEM, HUMSS'),
       quizScores,
-      quizzesTakenCount: studAttempts.length,
+      quizzesTakenCount: validScoresCount,
       avg,
       hasRealData
     };
@@ -4551,7 +4640,7 @@ function teacherPage(page) {
             <h2>Class Record Portal</h2>
             <span style="font-size:12px;color:var(--text-muted);">Overview of handled class sections and combined section grade performance</span>
           </div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <div class="cr-hdr-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
             <select class="user-filter-select" onchange="setClassRecSectionFilter(this.value)">
               <option value="">All Handled Sections</option>
               ${availableClassRecSections.map(sec => `<option value="${sec}" ${classRecSectionFilter === sec ? 'selected' : ''}>${sec}</option>`).join('')}
@@ -4614,7 +4703,7 @@ function teacherPage(page) {
                   <td><span class="analysis-bar-wrap"><span class="analysis-bar ${s.passRate >= 80 ? 'high' : s.passRate < 50 ? 'low' : ''}" style="width:${s.passRate || 0}%"></span></span> ${s.passRate !== null ? s.passRate + '%' : '—'}</td>
                   <td class="score-val ${s.classAvg !== null && s.classAvg >= 85 ? 'good' : s.classAvg !== null && s.classAvg < 75 ? 'low' : ''}">${s.classAvg !== null ? s.classAvg.toFixed(2) + '%' : '—'}</td>
                   <td>
-                    <div style="display:flex;gap:6px;align-items:center;">
+                    <div class="cr-row-actions">
                       <button class="table-act-btn take" onclick="event.stopPropagation(); openExpandedSectionView('${escHtml(s.section)}')">
                         Expand Record
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:11px;height:11px;margin-left:4px;"><polyline points="6 9 12 15 18 9"/></svg>
@@ -4646,7 +4735,7 @@ function teacherPage(page) {
             <span style="font-size:12px;color:var(--text-muted);">${escHtml(currentSecData.subject)} · ${filteredEntries.length} Enrolled Students</span>
           </div>
         </div>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <div class="cr-hdr-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
           <div style="display:inline-flex;background:#e2e8f0;padding:3px;border-radius:10px;">
             <button type="button" class="anc-archive-tab ${classRecSubView === 'combined' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('combined')">📋 Combined Grade</button>
             <button type="button" class="anc-archive-tab ${classRecSubView === 'matrix' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('matrix')">📑 Quiz Matrix Columns</button>
@@ -4657,7 +4746,7 @@ function teacherPage(page) {
             Print Master Sheet
           </button>
 
-          <button class="foot-btn-secondary" style="display:inline-flex;align-items:center;gap:6px;padding:7px 12px;font-size:12.5px;" onclick="exportSectionGradeCSV('${escHtml(classRecExpandedSection)}')">
+          <button class="foot-btn-secondary" onclick="exportSectionGradeCSV('${escHtml(classRecExpandedSection)}')">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Export CSV
           </button>
@@ -4727,7 +4816,7 @@ function teacherPage(page) {
                     ${e.avg !== null ? `<strong>${e.avg.toFixed(2)}%</strong> <span style="font-size:10px;padding:2px 6px;border-radius:4px;background:${e.avg >= 75 ? '#dcfce7' : '#fee2e2'};color:${e.avg >= 75 ? '#15803d' : '#991b1b'};font-weight:700;">${e.avg >= 75 ? 'PASSING' : 'NEEDS IMP.'}</span>` : '<span style="color:var(--text-muted);">—</span>'}
                   </td>
                   <td>
-                    <div style="display:flex;gap:6px;align-items:center;">
+                    <div class="cr-row-actions">
                       <button class="table-act-btn take" onclick="openStudentGradePanel('${e.key}')">
                         Grade Details
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:11px;height:11px;margin-left:4px;"><polyline points="6 9 12 15 18 9"/></svg>

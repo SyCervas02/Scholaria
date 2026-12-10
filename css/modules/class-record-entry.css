@@ -1,8 +1,48 @@
-.cr-add-menu-wrap { position:relative; z-index:30; }
-.cr-add-main { display:inline-flex; align-items:center; gap:9px; border:0; border-radius:10px; padding:10px 16px; background:#1459ed; color:#fff; font:700 13px 'Plus Jakarta Sans',sans-serif; box-shadow:0 5px 14px #1459ed30; cursor:pointer; }
+.cr-add-menu-wrap { position:relative; z-index:30; display:inline-flex; }
+.cr-add-main { display:inline-flex; align-items:center; justify-content:center; gap:7px; height:38px; min-height:38px; box-sizing:border-box; border:0; border-radius:9px; padding:0 16px; background:#1459ed; color:#fff; font:600 13px 'Inter','Plus Jakarta Sans',sans-serif; line-height:1; white-space:nowrap; box-shadow:0 5px 14px #1459ed30; cursor:pointer; }
 .cr-add-main:hover { background:#104bd0; }
-.cr-add-main > span:first-child { font-size:19px; line-height:14px; }
-.cr-add-chevron { font-size:17px; margin-left:3px; }
+.cr-add-main svg { width:14px; height:14px; flex-shrink:0; }
+.cr-add-chevron { width:13px !important; height:13px !important; margin-left:1px; }
+.cr-hdr-actions .add-btn,
+.cr-hdr-actions .foot-btn-secondary,
+.cr-hdr-actions .cr-add-main {
+  height:38px !important;
+  min-height:38px !important;
+  padding:0 16px !important;
+  border-radius:9px !important;
+  font-size:13px !important;
+  font-weight:600 !important;
+  line-height:1 !important;
+  display:inline-flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  gap:7px !important;
+  white-space:nowrap !important;
+  box-sizing:border-box !important;
+}
+.cr-hdr-actions .user-filter-select {
+  height:38px !important;
+  min-height:38px !important;
+  border-radius:9px !important;
+  box-sizing:border-box !important;
+}
+.cr-row-actions {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:nowrap;
+}
+.cr-row-actions .table-act-btn {
+  height:32px !important;
+  min-height:32px !important;
+  padding:0 12px !important;
+  font-size:12px !important;
+  display:inline-flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  white-space:nowrap !important;
+  box-sizing:border-box !important;
+}
 .cr-add-menu { display:none; position:absolute; top:calc(100% + 7px); right:0; width:220px; padding:6px; background:#fff; border:1px solid #dbe5f4; border-radius:12px; box-shadow:0 12px 30px #172b4926; }
 .cr-add-menu.open { display:block; }
 .cr-add-menu button { display:flex; width:100%; align-items:center; gap:12px; padding:10px 12px; border:0; border-radius:8px; background:#fff; color:#111827; text-align:left; font:600 12.5px 'Plus Jakarta Sans',sans-serif; cursor:pointer; }
