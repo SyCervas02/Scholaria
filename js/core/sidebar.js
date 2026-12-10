@@ -480,6 +480,7 @@ let classRecEntryQuiz = '';
 let classRecEntrySubject = '';
 let classRecEntryStudents = new Set();
 let classRecEntryScores = {};
+let classRecExistingScores = {};
 let classRecExcelFileName = '';
 let classRecExcelRows = [];
 
@@ -531,16 +532,77 @@ function classRecAddMenuHtml() {
   </div>`;
 }
 
+function preloadClassRecEntryScores() {
+  classRecEntryScores = {};
+  classRecExistingScores = {};
+  if (!classRecEntrySection || !classRecEntryQuiz) return;
+  const students = getClassRecEntryStudents();
+  const quizzes = getClassRecordQuizzes();
+  const selectedQuiz = quizzes.find(q => String(q.id) === String(classRecEntryQuiz));
+  const quizTitle = selectedQuiz?.title || '';
+  const custom = getCustomClassRecEntries();
+  const allAttempts = typeof getAllRecordedAttempts === 'function' ? getAllRecordedAttempts() : [];
+
+  students.forEach(student => {
+    const key = classRecStudentKey(student);
+    const customData = custom[key] || custom[String(student.dbId || '')] || custom[String(student.id || '')] || custom[String(student.school_id || '')] || custom[String(student.name || '')] || {};
+    let existingScore = null;
+    let source = '';
+
+    const hasCustom = customData[classRecEntryQuiz] !== undefined && customData[classRecEntryQuiz] !== null && String(customData[classRecEntryQuiz]).trim() !== '';
+    if (hasCustom) {
+      const parsed = Number(customData[classRecEntryQuiz]);
+      if (!isNaN(parsed) && isFinite(parsed)) {
+        existingScore = Math.min(100, Math.max(0, parsed));
+        source = 'Saved';
+      }
+    } else if (allAttempts.length) {
+      const studAttempts = typeof deduplicateQuizAttempts === 'function'
+        ? deduplicateQuizAttempts(allAttempts.filter(a => typeof isAttemptBelongingToStudent === 'function' && isAttemptBelongingToStudent(a, student)))
+        : [];
+      const attempt = studAttempts.find(a =>
+        String(a.quiz_id || '').toLowerCase() === String(classRecEntryQuiz).toLowerCase() ||
+        (quizTitle && a.quiz_title && String(a.quiz_title).toLowerCase() === String(quizTitle).toLowerCase())
+      );
+      if (attempt) {
+        let pct = null;
+        if (attempt.score_percentage !== undefined && attempt.score_percentage !== null) {
+          pct = Math.round(Number(attempt.score_percentage));
+        } else if (attempt.score !== undefined && attempt.total_items) {
+          pct = Math.round((Number(attempt.score) / Number(attempt.total_items)) * 100);
+        } else if (attempt.score !== undefined) {
+          pct = Math.round(Number(attempt.score));
+        }
+        if (pct !== null && !isNaN(pct) && isFinite(pct)) {
+          existingScore = Math.min(100, Math.max(0, pct));
+          source = 'Recorded';
+        }
+      }
+    }
+
+    if (existingScore !== null) {
+      classRecEntryScores[key] = String(existingScore);
+      classRecExistingScores[key] = { score: existingScore, source };
+    }
+  });
+}
+
 function openAddClassRecordModal(mode = 'multiple') {
   classRecEntryMode = mode === 'excel' ? 'excel' : 'multiple';
   classRecEntrySection = classRecExpandedSection || '';
-  classRecEntryQuiz = '';
-  classRecEntrySubject = '';
+  const quizzes = getClassRecordQuizzes();
+  classRecEntryQuiz = quizzes.length ? String(quizzes[0].id) : '';
+  const defaultQuiz = quizzes.find(q => String(q.id) === String(classRecEntryQuiz));
+  classRecEntrySubject = defaultQuiz ? (defaultQuiz.subject || defaultQuiz.subject_name || '') : '';
   classRecEntryStudents = new Set();
   classRecEntryScores = {};
+  classRecExistingScores = {};
   classRecExcelFileName = '';
   classRecExcelRows = [];
-  if (classRecEntrySection) classRecEntryStudents = new Set(getClassRecEntryStudents().map(classRecStudentKey));
+  if (classRecEntrySection) {
+    classRecEntryStudents = new Set(getClassRecEntryStudents().map(classRecStudentKey));
+    preloadClassRecEntryScores();
+  }
   const modal = document.getElementById('classRecModal');
   if (!modal) return;
   const title = document.getElementById('crEntryTitle');
@@ -548,7 +610,7 @@ function openAddClassRecordModal(mode = 'multiple') {
   if (title) title.textContent = classRecEntryMode === 'excel' ? 'Import Scores from Excel' : 'Enter Multiple Scores';
   if (subtitle) subtitle.textContent = classRecEntryMode === 'excel'
     ? 'Upload, review, and save student scores together.'
-    : 'Add scores for several students in one assessment.';
+    : 'Add or edit scores for several students in one assessment.';
   renderClassRecordEntryModal();
   modal.classList.add('active');
   document.getElementById('classRecAddMenu')?.classList.remove('open');
@@ -562,15 +624,16 @@ function setClassRecEntrySection(section) {
   classRecEntrySection = section || '';
   classRecExcelRows = [];
   classRecExcelFileName = '';
-  classRecEntryScores = {};
   classRecEntryStudents = new Set(getClassRecEntryStudents().map(classRecStudentKey));
+  preloadClassRecEntryScores();
   renderClassRecordEntryModal();
 }
 
 function setClassRecEntryQuiz(quizId) {
   classRecEntryQuiz = quizId || '';
   const quiz = getClassRecordQuizzes().find(q => String(q.id) === String(classRecEntryQuiz));
-  classRecEntrySubject = quiz?.subject || quiz?.subject_name || classRecEntrySubject || '';
+  classRecEntrySubject = quiz ? (quiz.subject || quiz.subject_name || '') : '';
+  preloadClassRecEntryScores();
   renderClassRecordEntryModal();
 }
 
@@ -615,7 +678,11 @@ function classRecEntryCommonHtml(sections, quizzes) {
     ? quizzes.map(q => `<option value="${escHtml(q.id)}" ${String(q.id) === String(classRecEntryQuiz) ? 'selected' : ''}>${escHtml(q.title || 'Assessment')}</option>`).join('')
     : '<option value="">No assessments available</option>';
   const selectedQuiz = quizzes.find(q => String(q.id) === String(classRecEntryQuiz));
-  if (selectedQuiz && !classRecEntrySubject) classRecEntrySubject = selectedQuiz.subject || selectedQuiz.subject_name || '';
+  if (selectedQuiz) {
+    const quizSubj = selectedQuiz.subject || selectedQuiz.subject_name || '';
+    if (quizSubj) classRecEntrySubject = quizSubj;
+  }
+  const isSubjectLocked = Boolean(selectedQuiz && classRecEntryQuiz);
   return `<div class="cr-entry-top-grid">
     <label class="cr-entry-field"><span>Section</span>
       <select onchange="setClassRecEntrySection(this.value)">
@@ -628,8 +695,8 @@ function classRecEntryCommonHtml(sections, quizzes) {
         <option value="">Select an assessment</option>${quizOptions}
       </select>
     </label>
-    <label class="cr-entry-field cr-entry-subject"><span>Subject</span>
-      <input type="text" value="${escHtml(classRecEntrySubject)}" placeholder="Enter subject" oninput="classRecEntrySubject=this.value">
+    <label class="cr-entry-field cr-entry-subject"><span>Subject ${isSubjectLocked ? '<small class="cr-lock-pill">🔒 Locked to Quiz</small>' : ''}</span>
+      <input type="text" value="${escHtml(classRecEntrySubject)}" placeholder="${isSubjectLocked ? 'Assigned to selected quiz' : 'Enter subject'}" ${isSubjectLocked ? 'readonly title="Subject is locked to the selected quiz"' : 'oninput="classRecEntrySubject=this.value"'} class="${isSubjectLocked ? 'cr-input-locked' : ''}">
     </label>
   </div>`;
 }
@@ -675,9 +742,15 @@ function renderClassRecordEntryModal() {
     ${classRecEntrySection ? `<div class="cr-score-table-wrap"><table class="cr-score-table"><thead><tr><th>Student ID</th><th>Student</th><th>Score (%)</th></tr></thead><tbody>
       ${selectedStudents.length ? selectedStudents.map(student => {
         const key = classRecStudentKey(student);
-        return `<tr><td>${escHtml(classRecStudentId(student))}</td><td>${escHtml(student.name || student.full_name || '')}</td><td><input type="number" min="0" max="100" step="any" placeholder="Score" data-student-key="${escHtml(key)}" value="${escHtml(classRecEntryScores[key] || '')}" oninput="setClassRecEntryScore(this)"></td></tr>`;
+        const existing = classRecExistingScores[key];
+        const currentVal = classRecEntryScores[key] ?? '';
+        const isEdited = existing && String(currentVal).trim() !== '' && Number(currentVal) !== existing.score;
+        const badge = existing
+          ? `<span class="cr-existing-badge ${isEdited ? 'edited' : ''}">${isEdited ? 'Edited' : escHtml(existing.source)}</span>`
+          : '';
+        return `<tr><td>${escHtml(classRecStudentId(student))}</td><td>${escHtml(student.name || student.full_name || '')}${badge}</td><td><input type="number" min="0" max="100" step="any" placeholder="Score" data-student-key="${escHtml(key)}" value="${escHtml(currentVal)}" oninput="setClassRecEntryScore(this)"></td></tr>`;
       }).join('') : `<tr><td colspan="3" class="cr-table-empty">Select students above to enter scores.</td></tr>`}
-      </tbody></table></div><p class="cr-entry-help">Blank scores are skipped, not recorded as zero.</p>` : ''}`;
+      </tbody></table></div><p class="cr-entry-help">Existing scores for the selected quiz are pre-filled so you can review or edit them without duplicates. Blank scores are skipped.</p>` : ''}`;
   const ready = selectedStudents.filter(s => String(classRecEntryScores[classRecStudentKey(s)] ?? '').trim() !== '').length;
   actions.innerHTML = `<button type="button" class="foot-btn-secondary" onclick="closeAddClassRecordModal()">Cancel</button><button id="crSaveBulkButton" type="button" class="gen-btn" onclick="saveClassRecBulkScores()" ${ready ? '' : 'disabled'}>Save ${ready} ${ready === 1 ? 'Entry' : 'Entries'}</button>`;
 }
@@ -4741,16 +4814,6 @@ function teacherPage(page) {
             <button type="button" class="anc-archive-tab ${classRecSubView === 'matrix' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('matrix')">📑 Quiz Matrix Columns</button>
           </div>
 
-          <button class="add-btn" style="background:#1e293b;color:#fff;" onclick="printClassRecordSection('${escHtml(classRecExpandedSection)}')">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-            Print Master Sheet
-          </button>
-
-          <button class="foot-btn-secondary" onclick="exportSectionGradeCSV('${escHtml(classRecExpandedSection)}')">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            Export CSV
-          </button>
-
           <select class="user-filter-select" onchange="setClassRecStudentFilter(this.value)">
             <option value="">Specify Student: (All)</option>
             ${allHandledStudents.map(u => {
@@ -4759,7 +4822,19 @@ function teacherPage(page) {
             }).join('')}
           </select>
 
-          ${classRecAddMenuHtml()}
+          <div class="cr-hdr-btn-group" style="display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button class="add-btn" style="background:#1e293b;color:#fff;" onclick="printClassRecordSection('${escHtml(classRecExpandedSection)}')">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              Print Master Sheet
+            </button>
+
+            <button class="foot-btn-secondary" onclick="exportSectionGradeCSV('${escHtml(classRecExpandedSection)}')">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Export CSV
+            </button>
+
+            ${classRecAddMenuHtml()}
+          </div>
         </div>
       </div>
 

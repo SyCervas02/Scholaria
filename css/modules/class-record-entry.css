@@ -60,6 +60,10 @@
 .cr-entry-field select:focus,.cr-entry-field input:focus { border-color:#2563eb; box-shadow:0 0 0 3px #2563eb18; }
 .cr-entry-subject { grid-column:1/-1; }
 .cr-entry-subject input { background:#f1f6fd; }
+.cr-entry-subject input.cr-input-locked { background:#e8eef7; color:#475569; border-color:#cbd5e1; cursor:not-allowed; }
+.cr-lock-pill { display:inline-flex; align-items:center; gap:3px; margin-left:6px; padding:1px 6px; border-radius:999px; background:#e2e8f0; color:#475569; font-size:10px; font-weight:700; text-transform:none; letter-spacing:0; }
+.cr-existing-badge { display:inline-flex; align-items:center; margin-left:6px; padding:2px 7px; border-radius:999px; background:#dbeafe; color:#1d4ed8; font-size:10px; font-weight:700; vertical-align:middle; }
+.cr-existing-badge.edited { background:#fef3c7; color:#b45309; }
 .cr-checklist-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .cr-checklist-head > div { display:flex; align-items:center; gap:9px; }
 .cr-checklist-head strong { color:#0284c7; font-size:12px; letter-spacing:.04em; text-transform:uppercase; }
