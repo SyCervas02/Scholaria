@@ -587,13 +587,40 @@ function preloadClassRecEntryScores() {
   });
 }
 
+function resolveClassRecQuizSubject(quiz) {
+  if (!quiz) return '';
+  const direct = String(quiz.subject || quiz.subject_name || '').trim();
+  if (direct) return direct;
+  const qId = String(quiz.id || '').toLowerCase();
+  const qTitle = String(quiz.title || '').toLowerCase();
+  if (typeof customQuizzes !== 'undefined' && Array.isArray(customQuizzes)) {
+    const match = customQuizzes.find(cq =>
+      (qId && String(cq.id || '').toLowerCase() === qId) ||
+      (qTitle && String(cq.title || '').toLowerCase() === qTitle)
+    );
+    const cqSubj = String(match?.subject || match?.subject_name || '').trim();
+    if (cqSubj) return cqSubj;
+  }
+  if (typeof getAllRecordedAttempts === 'function') {
+    const attempts = getAllRecordedAttempts();
+    const attMatch = attempts.find(a =>
+      ((qId && String(a.quiz_id || '').toLowerCase() === qId) ||
+       (qTitle && String(a.quiz_title || '').toLowerCase() === qTitle)) &&
+      String(a.subject || '').trim() &&
+      String(a.subject || '').trim().toLowerCase() !== 'general'
+    );
+    if (attMatch) return String(attMatch.subject).trim();
+  }
+  return '';
+}
+
 function openAddClassRecordModal(mode = 'multiple') {
   classRecEntryMode = mode === 'excel' ? 'excel' : 'multiple';
   classRecEntrySection = classRecExpandedSection || '';
   const quizzes = getClassRecordQuizzes();
   classRecEntryQuiz = quizzes.length ? String(quizzes[0].id) : '';
   const defaultQuiz = quizzes.find(q => String(q.id) === String(classRecEntryQuiz));
-  classRecEntrySubject = defaultQuiz ? (defaultQuiz.subject || defaultQuiz.subject_name || '') : '';
+  classRecEntrySubject = resolveClassRecQuizSubject(defaultQuiz);
   classRecEntryStudents = new Set();
   classRecEntryScores = {};
   classRecExistingScores = {};
@@ -632,7 +659,7 @@ function setClassRecEntrySection(section) {
 function setClassRecEntryQuiz(quizId) {
   classRecEntryQuiz = quizId || '';
   const quiz = getClassRecordQuizzes().find(q => String(q.id) === String(classRecEntryQuiz));
-  classRecEntrySubject = quiz ? (quiz.subject || quiz.subject_name || '') : '';
+  classRecEntrySubject = resolveClassRecQuizSubject(quiz);
   preloadClassRecEntryScores();
   renderClassRecordEntryModal();
 }
@@ -678,11 +705,9 @@ function classRecEntryCommonHtml(sections, quizzes) {
     ? quizzes.map(q => `<option value="${escHtml(q.id)}" ${String(q.id) === String(classRecEntryQuiz) ? 'selected' : ''}>${escHtml(q.title || 'Assessment')}</option>`).join('')
     : '<option value="">No assessments available</option>';
   const selectedQuiz = quizzes.find(q => String(q.id) === String(classRecEntryQuiz));
-  if (selectedQuiz) {
-    const quizSubj = selectedQuiz.subject || selectedQuiz.subject_name || '';
-    if (quizSubj) classRecEntrySubject = quizSubj;
-  }
-  const isSubjectLocked = Boolean(selectedQuiz && classRecEntryQuiz);
+  const resolvedSubj = resolveClassRecQuizSubject(selectedQuiz);
+  if (resolvedSubj) classRecEntrySubject = resolvedSubj;
+  const isSubjectLocked = Boolean(selectedQuiz && classRecEntryQuiz && resolvedSubj);
   return `<div class="cr-entry-top-grid">
     <label class="cr-entry-field"><span>Section</span>
       <select onchange="setClassRecEntrySection(this.value)">
@@ -1252,7 +1277,7 @@ function getClassRecordQuizzes() {
     const title = a.quiz_title || a.quiz_id;
     const id = a.quiz_id || a.quiz_title;
     if (id && !pool.some(q => String(q.id).toLowerCase() === String(id).toLowerCase() || String(q.title || '').toLowerCase() === String(title).toLowerCase())) {
-      pool.push({ id, title: title || 'Quiz' });
+      pool.push({ id, title: title || 'Quiz', subject: a.subject || a.subject_name || '' });
     }
   });
 
@@ -4808,21 +4833,8 @@ function teacherPage(page) {
             <span style="font-size:12px;color:var(--text-muted);">${escHtml(currentSecData.subject)} · ${filteredEntries.length} Enrolled Students</span>
           </div>
         </div>
-        <div class="cr-hdr-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <div style="display:inline-flex;background:#e2e8f0;padding:3px;border-radius:10px;">
-            <button type="button" class="anc-archive-tab ${classRecSubView === 'combined' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('combined')">📋 Combined Grade</button>
-            <button type="button" class="anc-archive-tab ${classRecSubView === 'matrix' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('matrix')">📑 Quiz Matrix Columns</button>
-          </div>
-
-          <select class="user-filter-select" onchange="setClassRecStudentFilter(this.value)">
-            <option value="">Specify Student: (All)</option>
-            ${allHandledStudents.map(u => {
-              const uKey = u.dbId || u.id || u.name;
-              return `<option value="${uKey}" ${classRecStudentFilter === uKey ? 'selected' : ''}>${escHtml(u.name)} (${escHtml(u.section || 'Unassigned')})</option>`;
-            }).join('')}
-          </select>
-
-          <div class="cr-hdr-btn-group" style="display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <div class="cr-hdr-actions cr-hdr-actions-stacked">
+          <div class="cr-hdr-btn-group">
             <button class="add-btn" style="background:#1e293b;color:#fff;" onclick="printClassRecordSection('${escHtml(classRecExpandedSection)}')">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
               Print Master Sheet
@@ -4834,6 +4846,21 @@ function teacherPage(page) {
             </button>
 
             ${classRecAddMenuHtml()}
+          </div>
+
+          <div class="cr-hdr-filter-row">
+            <div style="display:inline-flex;background:#e2e8f0;padding:3px;border-radius:10px;">
+              <button type="button" class="anc-archive-tab ${classRecSubView === 'combined' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('combined')">📋 Combined Grade</button>
+              <button type="button" class="anc-archive-tab ${classRecSubView === 'matrix' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('matrix')">📑 Quiz Matrix Columns</button>
+            </div>
+
+            <select class="user-filter-select" onchange="setClassRecStudentFilter(this.value)">
+              <option value="">Specify Student: (All)</option>
+              ${allHandledStudents.map(u => {
+                const uKey = u.dbId || u.id || u.name;
+                return `<option value="${uKey}" ${classRecStudentFilter === uKey ? 'selected' : ''}>${escHtml(u.name)} (${escHtml(u.section || 'Unassigned')})</option>`;
+              }).join('')}
+            </select>
           </div>
         </div>
       </div>

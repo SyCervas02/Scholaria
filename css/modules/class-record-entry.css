@@ -3,6 +3,20 @@
 .cr-add-main:hover { background:#104bd0; }
 .cr-add-main svg { width:14px; height:14px; flex-shrink:0; }
 .cr-add-chevron { width:13px !important; height:13px !important; margin-left:1px; }
+.cr-hdr-actions-stacked {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:10px;
+}
+.cr-hdr-btn-group,
+.cr-hdr-filter-row {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+}
 .cr-hdr-actions .add-btn,
 .cr-hdr-actions .foot-btn-secondary,
 .cr-hdr-actions .cr-add-main {
