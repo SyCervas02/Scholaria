@@ -1138,28 +1138,28 @@
         student: {
             title: 'Welcome Back',
             sub: 'Sign in to your student account',
-            idLabel: 'Student ID',
-            idPlaceholder: 'e.g. HWA-2024-001',
-            idPattern: /^HWA-(DEMO-\d+|\d{4}-\d{3,})$/,
-            idError: 'Format: HWA-YYYY-NNN or HWA-DEMO-001',
+            idLabel: 'Student ID or Official Email',
+            idPlaceholder: 'e.g. HWA-2026-001 or student@email.com',
+            idPattern: /^([^\s@]+@[^\s@]+\.[^\s@]+|[A-Z0-9][A-Z0-9-]{2,})$/i,
+            idError: 'Use your Student ID (HWA-YYYY-NNN) or official email',
             badgeLabel: 'Student Portal'
         },
         teacher: {
             title: 'Welcome Back',
             sub: 'Sign in to your teacher account',
-            idLabel: 'Teacher ID',
-            idPlaceholder: 'e.g. HWA-T-2024-001',
-            idPattern: /^HWA-T-(DEMO|\d{4}-\d{3,})$/,
-            idError: 'Format: HWA-T-YYYY-NNN or HWA-T-DEMO',
+            idLabel: 'Teacher ID or Official Email',
+            idPlaceholder: 'e.g. HWA-T-2026-001 or teacher@email.com',
+            idPattern: /^([^\s@]+@[^\s@]+\.[^\s@]+|[A-Z0-9][A-Z0-9-]{2,})$/i,
+            idError: 'Use your Teacher ID (HWA-T-YYYY-NNN) or official email',
             badgeLabel: 'Teacher Portal'
         },
         admin: {
             title: 'Welcome Back',
             sub: 'Sign in to your administrator account',
             idLabel: 'Admin ID or Official Email',
-            idPlaceholder: 'e.g. HWA-A-2026-001 or admin@school.edu',
-            idPattern: /^([^\s@]+@[^\s@]+\.[^\s@]+|HWA-A-(DEMO|\d{4}-\d{3,}))$/i,
-            idError: 'Use your admin ID (HWA-A-YYYY-NNN) or official email',
+            idPlaceholder: 'e.g. HWA-A-2026-001, HWA-IT-2026-001, HWA-SH-2026-001 or admin@school.edu',
+            idPattern: /^([^\s@]+@[^\s@]+\.[^\s@]+|[A-Z0-9][A-Z0-9-]{2,})$/i,
+            idError: 'Use your admin ID (HWA-A/IT/SH-YYYY-NNN) or official email',
             badgeLabel: 'Administrator Portal'
         }
     };
@@ -1263,7 +1263,7 @@
     function validateId(id, errId) {
         const el = document.getElementById(id);
         let val = el.value.trim();
-        if (currentRole !== 'admin' || !val.includes('@')) val = val.toUpperCase();
+        if (!val.includes('@')) val = val.toUpperCase();
         el.value = val;
         const cfg = ROLE_CONFIG[currentRole];
         if (!cfg) return true;
@@ -1311,7 +1311,7 @@
         setLoginBusy(true);
         try {
             let email;
-            if (currentRole === 'admin' && inputVal.includes('@')) {
+            if (inputVal.includes('@')) {
                 email = inputVal.toLowerCase();
             } else {
                 const { data, error } = await db.rpc('email_for_school_id', { p_school_id: inputVal.toUpperCase() });

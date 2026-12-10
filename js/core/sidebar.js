@@ -557,9 +557,14 @@ function setClassRecEntryScore(input) {
     }
   }
   classRecEntryScores[key] = value;
-  const ready = Object.values(classRecEntryScores).filter(v => String(v).trim() !== '').length;
+  // Only scores belonging to students still checked in the modal count toward
+  // the save action; stale scores of unchecked students must not enable it.
+  const ready = [...classRecEntryStudents].filter(studentKey => String(classRecEntryScores[studentKey] ?? '').trim() !== '').length;
   const button = document.getElementById('crSaveBulkButton');
-  if (button) button.textContent = `Save ${ready} ${ready === 1 ? 'Entry' : 'Entries'}`;
+  if (button) {
+    button.textContent = `Save ${ready} ${ready === 1 ? 'Entry' : 'Entries'}`;
+    button.disabled = ready === 0;
+  }
 }
 
 function classRecEntryCommonHtml(sections, quizzes) {
@@ -630,7 +635,7 @@ function renderClassRecordEntryModal() {
         return `<tr><td>${escHtml(classRecStudentId(student))}</td><td>${escHtml(student.name || student.full_name || '')}</td><td><input type="number" min="0" max="100" step="any" placeholder="Score" data-student-key="${escHtml(key)}" value="${escHtml(classRecEntryScores[key] || '')}" oninput="setClassRecEntryScore(this)"></td></tr>`;
       }).join('') : `<tr><td colspan="3" class="cr-table-empty">Select students above to enter scores.</td></tr>`}
       </tbody></table></div><p class="cr-entry-help">Blank scores are skipped, not recorded as zero.</p>` : ''}`;
-  const ready = Object.values(classRecEntryScores).filter(v => String(v).trim() !== '').length;
+  const ready = selectedStudents.filter(s => String(classRecEntryScores[classRecStudentKey(s)] ?? '').trim() !== '').length;
   actions.innerHTML = `<button type="button" class="foot-btn-secondary" onclick="closeAddClassRecordModal()">Cancel</button><button id="crSaveBulkButton" type="button" class="gen-btn" onclick="saveClassRecBulkScores()" ${ready ? '' : 'disabled'}>Save ${ready} ${ready === 1 ? 'Entry' : 'Entries'}</button>`;
 }
 
@@ -3946,9 +3951,24 @@ function teacherPage(page) {
         {title:'Submission of Quarter 3 Grades',detail:'Faculty',when:'All Day',date:'2025-02-07'},
         {title:'Parent-Teacher Conference',detail:'Grade 11 Level',when:'1:00 PM - 4:00 PM',date:'2025-02-10'},
         {title:'Foundation Day',detail:'Whole School',when:'All Day',date:'2025-02-14'}
-      ] : news.filter(n=>n.category==='event').map(n=>({id:n.id,title:n.title,detail:n.message||'',when:n.event_time||n.eventTime||'Event',date:n.event_date||n.eventDate||n.timestamp})).filter(n=>new Date(n.date)>=new Date(new Date().setHours(0,0,0,0))).sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(0,4);
+      ] : news.filter(n=>n.category==='event').map(n=>({
+        id:n.id,title:n.title,detail:n.message||'',
+        when:n.event_time||n.eventTime||'Event',
+        date:n.event_date||n.eventDate||'',
+        created:n.timestamp
+      })).filter(n=>{
+        // Active events without a schedule date stay visible; only dated events in the past drop off.
+        if(!n.date) return true;
+        const when = new Date(/^\d{4}-\d{2}-\d{2}$/.test(n.date) ? n.date+'T00:00:00' : n.date);
+        return Number.isNaN(when.getTime()) || when >= new Date(new Date().setHours(0,0,0,0));
+      }).sort((a,b)=>{
+        const at = new Date(a.date || (a.created||0)).getTime();
+        const bt = new Date(b.date || (b.created||0)).getTime();
+        return at - bt;
+      }).slice(0,4);
       const events = eventItems.map(e=>{
-        const d=new Date(/^\d{4}-\d{2}-\d{2}$/.test(e.date)?e.date+'T00:00:00':e.date);
+        const rawDate = e.date || e.created || '';
+        const d=new Date(/^\d{4}-\d{2}-\d{2}$/.test(rawDate)?rawDate+'T00:00:00':rawDate);
         const valid=!Number.isNaN(d.getTime());
         const clickAttr = e.id ? `if(typeof openDashboardAnnouncement==='function') openDashboardAnnouncement('${escHtml(e.id)}'); else renderPage('announcements');` : `renderPage('announcements');`;
         return `<button type="button" class="td-event" onclick="${clickAttr}"><span class="td-event-date"><small>${valid?d.toLocaleDateString('en-US',{month:'short'}):''}</small><strong>${valid?d.getDate():''}</strong></span><span><strong>${escHtml(e.title)}</strong><small>${escHtml(e.detail)}</small><small>${escHtml(e.when)}</small></span></button>`;

@@ -422,7 +422,19 @@ function openAnnouncementDetailModal(id) {
   }
 
   if (authorEl) authorEl.textContent = `👤 Posted by: ${anc.authorName || 'School Administration'} (${anc.authorRole || 'Admin'})`;
-  if (dateEl) dateEl.textContent = `📅 ${formatSentDate(anc.timestamp)}`;
+  if (dateEl) {
+    let dateText = `📅 ${formatSentDate(anc.timestamp)}`;
+    if (anc.category === 'event') {
+      const evDate = anc.event_date || anc.eventDate;
+      if (evDate) {
+        const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(evDate) ? evDate + 'T00:00:00' : evDate);
+        if (!Number.isNaN(d.getTime())) {
+          dateText += ` · 🏫 Event on ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}${anc.event_time || anc.eventTime ? ` at ${anc.event_time || anc.eventTime}` : ''}`;
+        }
+      }
+    }
+    dateEl.textContent = dateText;
+  }
   if (audienceEl) audienceEl.textContent = `👥 Audience: ${(anc.audience || ['All']).join(', ')}`;
   if (msgEl) msgEl.textContent = anc.message || '';
 
@@ -846,7 +858,14 @@ function handleAncCategoryChange(val) {
     if (resetBtn) resetBtn.style.display = 'none';
   }
 
+  toggleAncEventDateField(val);
+
   handleAncPriorityChange();
+}
+
+function toggleAncEventDateField(category) {
+  const field = document.getElementById('ancEventDateField');
+  if (field) field.style.display = category === 'event' ? '' : 'none';
 }
 
 function ancCompositionIsCritical() {
@@ -907,6 +926,7 @@ function resetAncCategorySelect(defaultVal = 'emergency') {
     customInput.style.display = 'none';
   }
   if (resetBtn) resetBtn.style.display = 'none';
+  toggleAncEventDateField(defaultVal);
 }
 
 function setAncExpiryPreset(preset) {
@@ -1025,6 +1045,9 @@ function openCreateAnnouncementModal() {
   const msgInput = document.getElementById('ancMessageInput');
   if (msgInput) msgInput.value = '';
   updateAncCharCount();
+
+  const eventDateInput = document.getElementById('ancEventDateInput');
+  if (eventDateInput) eventDateInput.value = '';
 
   const catSelect = document.getElementById('ancCategoryInput');
   const emergencyOpt = catSelect ? catSelect.querySelector('option[value="emergency"]') : null;
@@ -1186,6 +1209,20 @@ function submitCreateAnnouncement(isDraft = false) {
     ? new Date(expiryInput.value).toISOString()
     : null;
 
+  // Event schedule drives the dashboard "Upcoming School Events" card.
+  let eventDateVal = null;
+  let eventTimeVal = null;
+  if (categoryValue === 'event') {
+    const eventDateInput = document.getElementById('ancEventDateInput');
+    if (eventDateInput && eventDateInput.value) {
+      const eventWhen = new Date(eventDateInput.value);
+      if (!Number.isNaN(eventWhen.getTime())) {
+        eventDateVal = `${eventWhen.getFullYear()}-${String(eventWhen.getMonth() + 1).padStart(2, '0')}-${String(eventWhen.getDate()).padStart(2, '0')}`;
+        eventTimeVal = eventWhen.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      }
+    }
+  }
+
   const newAnc = {
     id: 'anc_' + Date.now(),
     createdBy: CURRENT_PROFILE?.id || '',
@@ -1202,6 +1239,8 @@ function submitCreateAnnouncement(isDraft = false) {
     isArchived: false,
     isDraft: !!isDraft,
     status: isDraft ? 'draft' : 'active',
+    event_date: eventDateVal,
+    event_time: eventTimeVal,
     hotlines: selectedHotlines
   };
 
