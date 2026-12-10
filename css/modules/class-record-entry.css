@@ -13,9 +13,20 @@
 .cr-hdr-filter-row {
   display:flex;
   align-items:center;
-  gap:10px;
+  gap:8px;
   flex-wrap:wrap;
   justify-content:flex-end;
+}
+.cr-subview-tabs {
+  height:38px;
+  box-sizing:border-box;
+  align-items:center;
+}
+.cr-subview-tabs .anc-archive-tab {
+  height:32px;
+  display:inline-flex;
+  align-items:center;
+  box-sizing:border-box;
 }
 .cr-hdr-actions .add-btn,
 .cr-hdr-actions .foot-btn-secondary,

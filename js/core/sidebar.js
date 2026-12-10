@@ -4835,6 +4835,11 @@ function teacherPage(page) {
         </div>
         <div class="cr-hdr-actions cr-hdr-actions-stacked">
           <div class="cr-hdr-btn-group">
+            <div class="cr-subview-tabs" style="display:inline-flex;background:#e2e8f0;padding:3px;border-radius:10px;">
+              <button type="button" class="anc-archive-tab ${classRecSubView === 'combined' ? 'active' : ''}" style="padding:6px 11px;font-size:12px;white-space:nowrap;" onclick="setClassRecSubView('combined')">📋 Combined Grade</button>
+              <button type="button" class="anc-archive-tab ${classRecSubView === 'matrix' ? 'active' : ''}" style="padding:6px 11px;font-size:12px;white-space:nowrap;" onclick="setClassRecSubView('matrix')">📑 Quiz Matrix Columns</button>
+            </div>
+
             <button class="add-btn" style="background:#1e293b;color:#fff;" onclick="printClassRecordSection('${escHtml(classRecExpandedSection)}')">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
               Print Master Sheet
@@ -4849,11 +4854,6 @@ function teacherPage(page) {
           </div>
 
           <div class="cr-hdr-filter-row">
-            <div style="display:inline-flex;background:#e2e8f0;padding:3px;border-radius:10px;">
-              <button type="button" class="anc-archive-tab ${classRecSubView === 'combined' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('combined')">📋 Combined Grade</button>
-              <button type="button" class="anc-archive-tab ${classRecSubView === 'matrix' ? 'active' : ''}" style="padding:6px 12px;font-size:12px;" onclick="setClassRecSubView('matrix')">📑 Quiz Matrix Columns</button>
-            </div>
-
             <select class="user-filter-select" onchange="setClassRecStudentFilter(this.value)">
               <option value="">Specify Student: (All)</option>
               ${allHandledStudents.map(u => {
